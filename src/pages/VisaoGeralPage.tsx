@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { OverviewDashboard } from '../components/overview/OverviewDashboard';
 import { WelcomeHeader } from '../components/overview/WelcomeHeader';
 import { DetailDrawer, type DetailSection } from '../components/ui/DetailDrawer';
 import { QuickActions } from '../components/overview/QuickActions';
@@ -92,6 +93,7 @@ export const VisaoGeralPage = () => {
 
   return (
     <div className="flex flex-col w-full gap-space-lg">
+      <OverviewDashboard />
       <WelcomeHeader
         location={location}
         onFilter={(value) => {

@@ -6,7 +6,7 @@ export interface OverviewKpisProps {
 }
 
 const KpiCard = ({ kpi, onCauses }: { readonly kpi: OverviewKpi; readonly onCauses: () => void }) => (
-  <article className="flex flex-col justify-between p-space-lg rounded-xl bg-surface-container-lowest shadow-sm space-y-space-md">
+  <article className="flex min-w-0 flex-col justify-between card-surface p-space-md space-y-space-md sm:p-space-lg">
     <div>
       <div className="flex items-start justify-between gap-space-sm">
         <div className="flex flex-col">
@@ -27,7 +27,7 @@ const KpiCard = ({ kpi, onCauses }: { readonly kpi: OverviewKpi; readonly onCaus
                 <span className="font-metric-lg text-metric-lg text-primary font-bold tabular-nums">{row.value}</span>
               </span>
               <span className="flex flex-col items-end pr-1">
-                <span className="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold whitespace-nowrap">{row.meta}</span>
+                <span className="max-w-full px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold text-wrap text-right">{row.meta}</span>
                 {row.status && <span className="font-body-sm text-body-sm text-secondary font-medium mt-0.5 whitespace-nowrap">{row.status}</span>}
               </span>
             </div>
@@ -48,15 +48,15 @@ const KpiCard = ({ kpi, onCauses }: { readonly kpi: OverviewKpi; readonly onCaus
       )}
 
       {kpi.bigValue && (
-        <div className="flex items-baseline justify-between mt-space-md gap-space-sm">
+        <div className="flex flex-wrap items-baseline justify-between mt-space-md gap-space-sm">
           <span className="font-metric-xl text-metric-xl text-primary font-bold tabular-nums">{kpi.bigValue}</span>
-          <span className="px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold whitespace-nowrap">{kpi.bigMeta}</span>
+          <span className="max-w-full px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold text-wrap">{kpi.bigMeta}</span>
         </div>
       )}
     </div>
 
     {kpi.footer && (
-      <div className="pt-space-xs flex items-center justify-between text-on-surface-variant font-body-sm text-body-sm gap-space-sm">
+      <div className="pt-space-xs flex flex-wrap items-center justify-between text-on-surface-variant font-body-sm text-body-sm gap-space-sm">
         <span className="flex items-center gap-1">
           <Icon name="info" size={16} className="text-error" />
           {kpi.footer}
@@ -85,7 +85,7 @@ const KpiCard = ({ kpi, onCauses }: { readonly kpi: OverviewKpi; readonly onCaus
     )}
 
     {kpi.id === 'engorda' && (
-      <div className="flex items-center justify-between gap-space-sm pt-space-xs">
+      <div className="flex flex-wrap items-center justify-between gap-space-sm pt-space-xs">
         <span className="font-label-sm text-primary font-semibold">Projeção de Abate</span>
         <span className="font-body-sm text-body-sm text-on-surface-variant">Restam 35 dias para meta de 20@</span>
         <svg className="w-24 h-8 text-secondary overflow-visible" viewBox="0 0 100 30" fill="none" aria-hidden="true">

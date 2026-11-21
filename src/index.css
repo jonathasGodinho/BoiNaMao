@@ -77,13 +77,13 @@
     --on-surface: 213 227 252;
     --surface-bright: 35 49 68;
     --surface-dim: 6 16 25;
-    --surface-container-lowest: 6 16 25;
-    --surface-container-low: 17 29 44;
-    --surface-container: 24 37 54;
+    --surface-container-lowest: 12 24 36;
+    --surface-container-low: 21 34 50;
+    --surface-container: 29 44 63;
     --surface-container-high: 32 47 65;
     --surface-container-highest: 43 57 76;
     --surface-variant: 43 57 76;
-    --on-surface-variant: 168 176 169;
+    --on-surface-variant: 188 196 190;
     --surface-tint: 165 208 185;
     --outline: 138 147 140;
     --outline-variant: 65 72 68;
@@ -111,6 +111,31 @@
   }
 }
 
+@layer components {
+  .card-surface {
+    @apply rounded-xl border border-outline-variant/30 bg-surface-container-lowest text-on-surface shadow-sm;
+  }
+}
+
+.dark .card-surface {
+  border-color: rgb(var(--outline) / 0.28);
+}
+
+@keyframes boinamao-logo-pulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgb(var(--primary) / 0);
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 30px 8px rgb(var(--primary) / 0.24);
+  }
+}
+
+.animate-logo-pulse {
+  animation: boinamao-logo-pulse 2.4s ease-in-out infinite;
+}
+
 @layer utilities {
   ::-webkit-scrollbar {
     display: none;
@@ -125,6 +150,9 @@
     letter-spacing: normal;
     text-transform: none;
     display: inline-block;
+    width: 1em;
+    overflow: hidden;
+    flex-shrink: 0;
     white-space: nowrap;
     word-wrap: normal;
     direction: ltr;
@@ -134,5 +162,49 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: hidden;
+    overflow-x: clip;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--primary) / 0.75);
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+}
+
+@layer utilities {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
