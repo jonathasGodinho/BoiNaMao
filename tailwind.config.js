@@ -1,0 +1,82 @@
+const withAlpha = (name) => `rgb(var(--${name}) / <alpha-value>)`;
+
+const palette = [
+  'primary', 'on-primary', 'primary-container', 'on-primary-container',
+  'inverse-primary', 'primary-fixed', 'primary-fixed-dim', 'on-primary-fixed',
+  'on-primary-fixed-variant', 'secondary', 'on-secondary', 'secondary-container',
+  'on-secondary-container', 'secondary-fixed', 'secondary-fixed-dim',
+  'on-secondary-fixed', 'on-secondary-fixed-variant', 'tertiary', 'on-tertiary',
+  'tertiary-container', 'on-tertiary-container', 'tertiary-fixed',
+  'tertiary-fixed-dim', 'on-tertiary-fixed', 'on-tertiary-fixed-variant',
+  'error', 'on-error', 'error-container', 'on-error-container', 'background',
+  'on-background', 'surface', 'on-surface', 'surface-bright', 'surface-dim',
+  'surface-container-lowest', 'surface-container-low', 'surface-container',
+  'surface-container-high', 'surface-container-highest', 'surface-variant',
+  'on-surface-variant', 'surface-tint', 'outline', 'outline-variant',
+  'inverse-surface', 'inverse-on-surface',
+];
+
+/** @type {import('tailwindcss').Config} */
+export default {
+  darkMode: 'class',
+  content: ['./index.html', './src/**/*.{ts,tsx}'],
+  theme: {
+    extend: {
+      colors: Object.fromEntries(palette.map((name) => [name, withAlpha(name)])),
+      borderRadius: {
+        DEFAULT: '0.25rem',
+        lg: '0.5rem',
+        xl: '0.75rem',
+        full: '9999px',
+      },
+      spacing: {
+        margin: '1rem',
+        gutter: '1rem',
+        'margin-desktop': '2rem',
+        'gutter-desktop': '1.5rem',
+        'space-xs': '0.25rem',
+        'space-sm': '0.5rem',
+        'space-md': '1rem',
+        'space-lg': '1.5rem',
+        'space-xl': '2rem',
+        'space-2xl': '3rem',
+      },
+      fontFamily: {
+        'headline-md': ['Plus Jakarta Sans'],
+        'headline-lg': ['Plus Jakarta Sans'],
+        'headline-lg-mobile': ['Plus Jakarta Sans'],
+        'headline-sm': ['Plus Jakarta Sans'],
+        display: ['Plus Jakarta Sans'],
+        'metric-xl': ['Inter'],
+        'metric-lg': ['Inter'],
+        'body-sm': ['Inter'],
+        'body-md': ['Inter'],
+        'body-lg': ['Inter'],
+        'label-sm': ['Inter'],
+        'label-md': ['Inter'],
+        'code-tabular': ['Inter'],
+      },
+      fontSize: {
+        'headline-md': ['1.375rem', { lineHeight: '1.875rem', letterSpacing: '-0.01em', fontWeight: '600' }],
+        'headline-lg': ['2rem', { lineHeight: '2.5rem', letterSpacing: '-0.02em', fontWeight: '700' }],
+        'headline-lg-mobile': ['1.5rem', { lineHeight: '2rem', letterSpacing: '-0.01em', fontWeight: '700' }],
+        'headline-sm': ['1.125rem', { lineHeight: '1.625rem', fontWeight: '600' }],
+        display: ['2.5rem', { lineHeight: '3rem', letterSpacing: '-0.03em', fontWeight: '700' }],
+        'metric-xl': ['2rem', { lineHeight: '2.25rem', letterSpacing: '-0.02em', fontWeight: '700' }],
+        'metric-lg': ['1.5rem', { lineHeight: '1.75rem', letterSpacing: '-0.01em', fontWeight: '700' }],
+        'body-lg': ['1rem', { lineHeight: '1.5rem', fontWeight: '400' }],
+        'body-md': ['0.875rem', { lineHeight: '1.375rem', fontWeight: '400' }],
+        'body-sm': ['0.75rem', { lineHeight: '1.125rem', fontWeight: '400' }],
+        'label-md': ['0.875rem', { lineHeight: '1.25rem', letterSpacing: '0.01em', fontWeight: '600' }],
+        'label-sm': ['0.75rem', { lineHeight: '1rem', letterSpacing: '0.02em', fontWeight: '600' }],
+        'code-tabular': ['0.875rem', { lineHeight: '1.25rem', fontWeight: '500' }],
+      },
+      boxShadow: {
+        subtle: '0 1px 8px rgb(13 28 46 / 0.04)',
+        soft: '0 1px 3px rgb(15 23 42 / 0.05)',
+        elevated: '0 16px 40px rgb(13 28 46 / 0.18)',
+      },
+    },
+  },
+  plugins: [],
+};
