@@ -48,6 +48,14 @@ export interface Conta {
   readonly nomeFazenda: string;
   /** Ausente enquanto não foi conferido: vale tudo, e o banco recusa o que não pode. */
   readonly permissoes?: Permissoes;
+  /** Mensalidade vencida, ainda no prazo para pagar. */
+  readonly vencida?: MensalidadeVencida;
+}
+
+export interface MensalidadeVencida {
+  readonly venceu: string;
+  /** Dias que faltam para bloquear. */
+  readonly dias: number;
 }
 
 /** O que a pessoa pode fazer. Quem decide é o painel, e o banco confere de novo (banco/002-painel.sql). */
@@ -68,6 +76,7 @@ interface Membro {
   readonly pode_apagar?: boolean;
   readonly ve_dinheiro?: boolean;
   readonly fazendas: { readonly nome: string; readonly bloqueada?: boolean } | null;
+  readonly vencida?: MensalidadeVencida;
 }
 
 const permissoesDe = (membro: Membro): Permissoes => ({
@@ -317,10 +326,19 @@ const daMesmaConta = (fazenda: string): Base | null => {
   return base?.fazenda === fazenda ? base : null;
 };
 
+const motivoDoBloqueio = (membro: Membro): string => membro.vencida ? 'SEM_PAGAMENTO' : 'BLOQUEADA';
+
 const buscarMembro = async (usuario: string): Promise<Membro | null> => {
   const { data, error } = await nuvem.from('membros').select('*,fazendas(*)').eq('usuario', usuario).maybeSingle();
   if (error) throw error;
-  return data as unknown as Membro | null;
+  const membro = data as unknown as Membro | null;
+  if (!membro?.fazendas || membro.fazendas.bloqueada) return membro;
+  // Mensalidade vencida também bloqueia. Banco sem essa função (antes do 003-mensalidade.sql) não bloqueia.
+  const atraso = await nuvem.rpc('mensalidade_vencida');
+  if (atraso.error && atraso.error.code !== 'PGRST202') throw atraso.error;
+  const vencida = atraso.data as (MensalidadeVencida & { readonly bloqueada: boolean }) | null;
+  if (!vencida) return membro;
+  return { ...membro, vencida: { venceu: vencida.venceu, dias: vencida.dias }, fazendas: { ...membro.fazendas, bloqueada: vencida.bloqueada } };
 };
 
 /** Esquece o que este aparelho sabia destas listas e busca tudo de novo. */
@@ -348,12 +366,12 @@ const conferir = async (conta: Conta, deNovo = false): Promise<void> => {
   const membro = await buscarMembro(conta.usuario);
   if (!membro || membro.fazenda_id !== fazenda) throw new Error('SEM_ACESSO');
   if (membro.ativo === false) throw new Error('DESLIGADO');
-  if (membro.fazendas?.bloqueada) throw new Error('BLOQUEADA');
+  if (membro.fazendas?.bloqueada) throw new Error(motivoDoBloqueio(membro));
   const pode = permissoesDe(membro);
   const guardada = daMesmaConta(fazenda);
   if (!guardada) return;
   const antes = trocarDinheiro(guardada, pode.dinheiro);
-  const atualizada: Conta = { ...conta, nome: membro.nome, nomeFazenda: membro.fazendas?.nome ?? conta.nomeFazenda, permissoes: pode };
+  const atualizada: Conta = { ...conta, nome: membro.nome, nomeFazenda: membro.fazendas?.nome ?? conta.nomeFazenda, permissoes: pode, vencida: membro.vencida };
   if (lerConta()?.usuario === conta.usuario && JSON.stringify(atualizada) !== JSON.stringify(conta)) guardarConta(atualizada);
   const ajustes = ler<Item>(CHAVE_CONFIGURACAO, {});
   if (membro.nome !== conta.nome && ajustes.userName === conta.nome) gravar(CHAVE_CONFIGURACAO, { ...ajustes, userName: membro.nome });
@@ -405,14 +423,17 @@ const enderecoDoUsuario = (usuario: string): string => {
   return nome.includes('@') ? nome : `${nome}${FINAL_DO_USUARIO}`;
 };
 
+const SUPORTE = 'Fale com o suporte da JG Sistemas pelo WhatsApp (62) 98219-9003';
+
 /** Texto para a pessoa, a partir do erro técnico. */
 export const textoDoErro = (erro: unknown): string => {
   const { message = '', code = '', status } = (erro ?? {}) as { message?: string; code?: string; status?: number };
   if (message === 'SEM_ESPACO') return 'O aparelho está sem espaço para guardar os dados. Libere espaço e tente de novo.';
-  if (message === 'BLOQUEADA') return 'Acesso bloqueado. Fale com a JG Sistemas.';
-  if (message === 'DESLIGADO') return 'Seu acesso está desligado. Fale com a JG Sistemas.';
+  if (message === 'BLOQUEADA') return `O acesso desta fazenda está suspenso. ${SUPORTE}.`;
+  if (message === 'SEM_PAGAMENTO') return `Mensalidade vencida. Seu acesso foi bloqueado. ${SUPORTE} para regularizar.`;
+  if (message === 'DESLIGADO') return `Seu acesso está desligado. ${SUPORTE}.`;
   if (message === 'SEM_PERMISSAO') return 'Há lançamentos neste aparelho que o seu acesso não permite enviar. Fale com a JG Sistemas';
-  if (message === 'SEM_ACESSO') return 'Seu acesso a esta fazenda foi retirado. Fale com a JG Sistemas.';
+  if (message === 'SEM_ACESSO') return `Seu acesso a esta fazenda foi retirado. ${SUPORTE}.`;
   if (code === 'invalid_credentials') return 'Usuário ou senha errados.';
   if (code === 'email_not_confirmed') return 'Este usuário ainda não foi liberado. Fale com quem instalou o sistema.';
   if (status === 429 || code.startsWith('over_')) return 'Muitas tentativas seguidas. Espere alguns minutos.';
@@ -430,14 +451,14 @@ export const autenticar = async (usuario: string, senha: string): Promise<Conta>
   const membro = await buscarMembro(data.user.id).catch((falha: unknown) => { throw new Error(textoDoErro(falha)); });
   const recusa = !membro ? 'Sua conta ainda não foi ligada a uma fazenda. Fale com quem instalou o sistema.'
     : membro.ativo === false ? textoDoErro(new Error('DESLIGADO'))
-      : membro.fazendas?.bloqueada ? textoDoErro(new Error('BLOQUEADA')) : '';
+      : membro.fazendas?.bloqueada ? textoDoErro(new Error(motivoDoBloqueio(membro))) : '';
   if (!membro || recusa) {
     await nuvem.auth.signOut({ scope: 'local' });
     throw new Error(recusa);
   }
   return {
     usuario: data.user.id, login: (data.user.email ?? usuario.trim()).replace(FINAL_DO_USUARIO, ''), nome: membro.nome,
-    fazenda: membro.fazenda_id, nomeFazenda: membro.fazendas?.nome ?? '', permissoes: permissoesDe(membro),
+    fazenda: membro.fazenda_id, nomeFazenda: membro.fazendas?.nome ?? '', permissoes: permissoesDe(membro), vencida: membro.vencida,
   };
 };
 
@@ -505,9 +526,9 @@ export const desconectar = async (): Promise<void> => {
 
 const CHAVE_AVISO = 'boinamao-aviso-saida';
 
-/** O acesso foi desligado ou retirado no painel: sai da conta e deixa o motivo na tela de entrada. */
+/** O acesso foi bloqueado, desligado ou retirado no painel: sai da conta e deixa o motivo na tela de entrada. */
 export const sairPorFaltaDeAcesso = async (erro: unknown): Promise<boolean> => {
-  if (!['DESLIGADO', 'SEM_ACESSO'].includes((erro as Error)?.message)) return false;
+  if (!['BLOQUEADA', 'SEM_PAGAMENTO', 'DESLIGADO', 'SEM_ACESSO'].includes((erro as Error)?.message)) return false;
   window.sessionStorage.setItem(CHAVE_AVISO, textoDoErro(erro));
   await desconectar();
   return true;

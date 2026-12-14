@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PerformanceCharts } from '../components/overview/PerformanceCharts';
 import { QuickActions } from '../components/overview/QuickActions';
+import { BotaoWhatsApp } from '../components/ui/BotaoWhatsApp';
 import { Badge } from '../components/ui/Badge';
 import { DataTable, Dupla, type Coluna } from '../components/ui/DataTable';
 import { FilterBar } from '../components/ui/FilterBar';
@@ -10,11 +11,12 @@ import { KpiCards } from '../components/ui/KpiCards';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useAppToast } from '../hooks/useAppToast';
+import { useAuth } from '../hooks/useAuth';
 import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { usePermissoes } from '../hooks/usePermissoes';
 import { contarExemplos } from '../utils/dadosFazenda';
 import { atividadesRecentes, indicadoresInicio, prioridadesDeHoje, type Atividade } from '../utils/indicadores';
-import { dataBr } from '../utils/numeros';
+import { dataBr, plural } from '../utils/numeros';
 import { printReportPdf, shareReportText } from '../utils/reports';
 
 const ABAS = [
@@ -35,6 +37,7 @@ const COLUNAS: readonly Coluna<Atividade>[] = [
 export const VisaoGeralPage = () => {
   const pode = usePermissoes();
   const { settings } = useAppSettings();
+  const vencida = useAuth().conta?.vencida;
   const { showToast } = useAppToast();
   const dados = useDadosFazenda();
   const [aba, setAba] = useState('todos');
@@ -63,6 +66,14 @@ export const VisaoGeralPage = () => {
   return (
     <div className="flex w-full flex-col gap-space-md">
       <PageHeader titulo={settings.farmName} descricao="Resumo da fazenda hoje." />
+      {vencida && vencida.dias > 0 && pode('verDinheiro') && (
+        <div role="status" className="flex flex-col gap-space-sm rounded-lg bg-error-container p-space-md text-on-error-container sm:flex-row sm:items-center sm:justify-between">
+          <p className="font-body-md text-body-md">
+            Sua mensalidade venceu em {dataBr(vencida.venceu)}. Você tem {plural(vencida.dias, 'dia', 'dias')} para regularizar. Após esse prazo, seu acesso será bloqueado. Fale com o suporte da JG Sistemas pelo WhatsApp (62) 98219-9003.
+          </p>
+          <BotaoWhatsApp mensagem="Olá! Quero regularizar a mensalidade do Boi na Mão." />
+        </div>
+      )}
       {exemplos > 0 && (
         <p className="rounded-lg bg-tertiary-fixed px-space-md py-2.5 font-body-md text-body-md text-on-tertiary-fixed">
           Há {exemplos} registros de exemplo nas contas. Para usar só os seus dados, apague os exemplos em <Link to="/configuracoes" className="font-semibold underline">Configurações</Link>.

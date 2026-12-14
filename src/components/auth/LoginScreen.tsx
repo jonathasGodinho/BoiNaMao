@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { brand } from '../../data/mockData';
 import { autenticar, avisoDeSaida, conectar, contarPendentes, esquecerAviso, lancamentosSemConta, type Conta } from '../../utils/nuvem';
 import { plural } from '../../utils/numeros';
+import { BotaoWhatsApp } from '../ui/BotaoWhatsApp';
 import { Icon } from '../ui/Icon';
 
 export interface LoginScreenProps {
@@ -106,6 +107,7 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
         )}
 
         {erro && <p role="alert" className="mt-space-md w-full rounded-lg bg-error-container p-space-sm text-left font-body-md text-body-md text-on-error-container">{erro}</p>}
+        {erro.includes('WhatsApp') && <div className="mt-space-sm flex w-full flex-col"><BotaoWhatsApp mensagem="Olá! Preciso liberar meu acesso ao Boi na Mão." /></div>}
 
         {!conferida && guardados === 0 && (
           <button type="button" data-testid="login-button" onClick={onSemConta} disabled={Boolean(ocupado)} className={`${SECUNDARIO} mt-space-md`}>
