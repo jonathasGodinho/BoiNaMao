@@ -1,38 +1,27 @@
-import { phaseBanner } from '../../data/mockData';
 import { Icon } from '../ui/Icon';
 
 export interface PhaseBannerProps {
   readonly onViewGroup: () => void;
   readonly onSimulate: () => void;
-  readonly closed?: boolean;
+  readonly total: number;
 }
 
-export const PhaseBanner = ({ onViewGroup, onSimulate, closed = false }: PhaseBannerProps) => (
-  <section className="bg-gradient-to-r from-tertiary-fixed via-tertiary-fixed/90 to-surface-container-low p-space-md rounded-xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-space-md">
+/** Animais perto do ponto de abate: aparece só quando há algum. */
+export const PhaseBanner = ({ onViewGroup, onSimulate, total }: PhaseBannerProps) => total === 0 ? null : (
+  <section className="rounded-xl bg-tertiary-fixed p-space-md text-on-tertiary-fixed flex flex-col gap-space-md md:flex-row md:items-center md:justify-between">
     <div className="flex items-center gap-space-md">
-      <span className="w-12 h-12 rounded-xl bg-tertiary text-on-tertiary flex items-center justify-center shrink-0">
-        <Icon name={phaseBanner.icon} size={28} />
-      </span>
+      <Icon name="sell" size={28} className="shrink-0" />
       <div>
-        <span className="flex items-center gap-2">
-          <span className="font-label-sm text-label-sm text-tertiary-container uppercase tracking-wider font-bold">{phaseBanner.badge}</span>
-          {closed && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary text-on-primary font-label-sm text-label-sm font-bold">
-              <Icon name="check_circle" size={14} />
-              LOTE FECHADO
-            </span>
-          )}
-        </span>
-        <h2 className="font-headline-sm text-headline-sm text-primary font-bold mt-0.5">{phaseBanner.title}</h2>
-        <p className="font-body-sm text-body-sm text-on-surface-variant mt-1 max-w-3xl">{phaseBanner.description}</p>
+        <h2 className="font-headline-sm text-headline-sm font-bold">{total === 1 ? '1 animal com 18,5 @ ou mais' : `${total} animais com 18,5 @ ou mais`}</h2>
+        <p className="font-body-sm text-body-sm">Veja a lista ou venda o lote. Você escolhe quais animais vão.</p>
       </div>
     </div>
-    <div className="flex flex-col sm:flex-row md:flex-col xl:flex-row gap-space-sm shrink-0">
-      <button type="button" onClick={onViewGroup} className="px-3.5 py-2.5 rounded-lg bg-primary text-on-primary hover:bg-primary-container font-label-md text-label-md">
-        {phaseBanner.actions[0]}
+    <div className="flex flex-wrap gap-space-sm">
+      <button type="button" onClick={onViewGroup} className="min-h-11 rounded-lg bg-on-tertiary-fixed px-3.5 py-2.5 font-label-md text-label-md text-tertiary-fixed">
+        Ver animais
       </button>
-      <button type="button" onClick={onSimulate} className="px-3.5 py-2.5 rounded-lg bg-surface-container-lowest text-primary hover:bg-surface-container font-label-md text-label-md">
-        {phaseBanner.actions[1]}
+      <button type="button" onClick={onSimulate} className="min-h-11 rounded-lg border border-on-tertiary-fixed px-3.5 py-2.5 font-label-md text-label-md text-on-tertiary-fixed">
+        Vender lote
       </button>
     </div>
   </section>

@@ -1,0 +1,230 @@
+import { lotesIniciais, type AnimalCadastrado, type Lote, type TipoAnimal } from '../data/animais';
+import { criaRecords, leiteRecords, saudeRecords, weighingRecords } from '../data/exemplos';
+import { custosIniciais, vendasIniciais, type CustoItem, type VendaItem } from '../data/financeiro';
+import type { CriaRecord, LeiteRecord, SaudeRecord, WeighingRecord } from '../data/mockData';
+import { CHAVES, gravarJuntos, ler } from './armazenamento';
+import type { DadosFazenda } from './dadosFazenda';
+import { erroDePeso, erroDePesoAoNascer } from './limites';
+import { hojeIso, numeroBr } from './numeros';
+import { normalizarBrinco } from './pesagem';
+import { comBrinco, conferirMae, ehMacho, localizarAnimal, textoSaida } from './rebanho';
+
+// Correção de cadastro: o brinco é o mesmo animal em todas as listas, então a troca vale para todas de uma vez.
+
+export type OrigemFicha = 'cria' | 'vaca' | 'cadastro' | 'engorda' | 'matriz' | 'saude';
+
+/** Só vêm preenchidos os campos que existem para aquele animal. */
+export interface FichaAnimal {
+  readonly origem: OrigemFicha;
+  readonly brinco: string;
+  readonly raca: string;
+  readonly tipo?: TipoAnimal;
+  readonly sexo?: 'M' | 'F';
+  readonly mae?: string;
+  readonly nascimento?: string;
+  readonly peso?: string;
+  readonly local?: string;
+  readonly nota?: string;
+}
+
+export const FICHA_NOVA: FichaAnimal = { origem: 'cadastro', brinco: '', raca: '', tipo: 'novilha', nascimento: '', peso: '', local: '', nota: '' };
+
+const pesoTexto = (peso: number | null): string => peso === null ? '' : String(peso).replace('.', ',');
+
+export const lerFicha = (dados: DadosFazenda, brinco: string): FichaAnimal | null => {
+  const mesmo = (tag: string): boolean => normalizarBrinco(tag) === normalizarBrinco(brinco);
+  const cria = dados.crias.find((item) => mesmo(item.calfTag));
+  if (cria) {
+    return {
+      origem: 'cria', brinco: cria.calfTag, raca: cria.motherBreed, sexo: cria.sex, mae: cria.motherTag, nascimento: cria.birth,
+      peso: pesoTexto(cria.weight), local: cria.destination, nota: cria.note ?? '',
+    };
+  }
+  const vaca = dados.todasVacas.find((item) => mesmo(item.tag));
+  if (vaca) return { origem: 'vaca', brinco: vaca.tag, raca: vaca.breed, local: vaca.pasture, nota: vaca.note };
+  const animal = dados.animais.find((item) => mesmo(item.brinco));
+  if (animal) {
+    return {
+      origem: 'cadastro', brinco: animal.brinco, raca: animal.raca, tipo: animal.tipo, nascimento: animal.nascimento ?? '',
+      peso: pesoTexto(animal.peso), local: animal.local, nota: animal.nota,
+    };
+  }
+  const pesagem = dados.todasPesagens.find((item) => mesmo(item.tag));
+  if (pesagem) return { origem: 'engorda', brinco: pesagem.tag, raca: pesagem.breed };
+  const filho = dados.crias.find((item) => mesmo(item.motherTag));
+  if (filho) return { origem: 'matriz', brinco: filho.motherTag, raca: filho.motherBreed };
+  const saude = dados.saude.find((item) => mesmo(item.tag));
+  return saude ? { origem: 'saude', brinco: saude.tag, raca: saude.breed } : null;
+};
+
+/** Motivo para não salvar; vazio quando está tudo certo. */
+export const conferirFicha = (dados: DadosFazenda, original: FichaAnimal, nova: FichaAnimal): string => {
+  const chave = normalizarBrinco(nova.brinco);
+  const antes = normalizarBrinco(original.brinco);
+  if (!chave) return original.brinco ? 'Digite o brinco.' : '';
+  if (/[,;]/.test(chave)) return 'Digite um brinco só, sem vírgula.';
+  const filhos = antes ? dados.crias.filter((item) => normalizarBrinco(item.motherTag) === antes) : [];
+  const virouMacho = (nova.sexo === 'M' && original.sexo !== 'M')
+    || (nova.tipo !== original.tipo && ['touro', 'garrote', 'boi'].includes(nova.tipo ?? ''));
+  if (filhos.length > 0 && virouMacho) return `Este animal é a mãe de ${filhos.map((item) => item.calfTag).join(', ')} e não pode ser macho.`;
+  if (chave !== antes) {
+    const outro = localizarAnimal(dados, nova.brinco);
+    if (original.origem === 'matriz') {
+      // O brinco certo da mãe pode ser de uma vaca já cadastrada; só não pode ser o da própria cria.
+      if (filhos.some((item) => normalizarBrinco(item.calfTag) === chave)) return 'A mãe não pode ter o mesmo brinco da cria.';
+      if (ehMacho(dados, nova.brinco)) return `${comBrinco(nova.brinco)} é macho e não pode ser a mãe.`;
+      const conflito = filhos.map((item) => conferirMae(dados, nova.brinco, item.calfTag, item.birth).erro).find(Boolean);
+      if (conflito) return conflito;
+    } else if (outro && (outro.saida || original.brinco || (outro.origem !== 'matriz' && outro.origem !== 'saude'))) {
+      return `O brinco ${outro.brinco} já é usado por outro animal (${outro.descricao}${outro.saida ? `, ${textoSaida(outro.saida)}` : ''}).`;
+    }
+  }
+  if (nova.mae !== undefined) {
+    if (!normalizarBrinco(nova.mae)) return 'Digite o brinco da mãe.';
+    if (normalizarBrinco(nova.mae) === chave) return 'A cria não pode ter o mesmo brinco da mãe.';
+    // Só confere o que mudou, para um registro antigo não travar outra correção.
+    if (normalizarBrinco(nova.mae) !== normalizarBrinco(original.mae ?? '') || nova.nascimento !== original.nascimento) {
+      const { erro } = conferirMae(dados, nova.mae, original.brinco, nova.nascimento ?? '');
+      if (erro) return erro;
+    }
+  }
+  if (nova.nascimento && nova.nascimento > hojeIso()) return 'O nascimento não pode ser depois de hoje.';
+  if (original.origem === 'cria' && !nova.nascimento) return 'Digite a data de nascimento.';
+  if (nova.peso?.trim() && (numeroBr(nova.peso) ?? 0) <= 0) return 'Digite o peso em kg, por exemplo 185,5.';
+  if (nova.peso?.trim() && nova.peso !== original.peso) {
+    const peso = numeroBr(nova.peso) ?? 0;
+    const cria = dados.crias.find((item) => normalizarBrinco(item.calfTag) === antes);
+    const aoNascer = cria !== undefined && (cria.weightDate === null || cria.weightDate === cria.birth);
+    return aoNascer ? erroDePesoAoNascer(peso) : erroDePeso(peso);
+  }
+  return '';
+};
+
+const listas = () => ({
+  crias: ler<readonly CriaRecord[]>(CHAVES.crias, criaRecords),
+  pesagens: ler<readonly WeighingRecord[]>(CHAVES.pesagens, weighingRecords),
+  vacas: ler<readonly LeiteRecord[]>(CHAVES.leite, leiteRecords),
+  saude: ler<readonly SaudeRecord[]>(CHAVES.saude, saudeRecords),
+  vendas: ler<readonly VendaItem[]>(CHAVES.vendas, vendasIniciais),
+  custos: ler<readonly CustoItem[]>(CHAVES.custos, custosIniciais),
+  animais: ler<readonly AnimalCadastrado[]>(CHAVES.animais, []),
+  lotes: ler<readonly Lote[]>(CHAVES.lotes, lotesIniciais),
+  agendados: ler<readonly string[]>(CHAVES.abatesAgendados, []),
+  agendamentos: ler<readonly { readonly tag: string }[]>(CHAVES.agendamentos, []),
+});
+
+type Listas = ReturnType<typeof listas>;
+
+const gravarListas = (novas: Listas): boolean => gravarJuntos([
+  [CHAVES.crias, novas.crias], [CHAVES.pesagens, novas.pesagens], [CHAVES.leite, novas.vacas], [CHAVES.saude, novas.saude],
+  [CHAVES.vendas, novas.vendas], [CHAVES.custos, novas.custos], [CHAVES.animais, novas.animais], [CHAVES.lotes, novas.lotes],
+  [CHAVES.abatesAgendados, novas.agendados], [CHAVES.agendamentos, novas.agendamentos],
+]);
+
+const trocarBrinco = (atual: Listas, de: string, para: string): Listas => {
+  const chave = normalizarBrinco(de);
+  const troca = (tag: string): string => normalizarBrinco(tag) === chave ? para : tag;
+  const trocaTodos = (tags: readonly string[]): readonly string[] => [...new Map(tags.map(troca).map((tag) => [normalizarBrinco(tag), tag])).values()];
+  return {
+    crias: atual.crias.map((item) => ({ ...item, calfTag: troca(item.calfTag), motherTag: troca(item.motherTag) })),
+    pesagens: atual.pesagens.map((item) => normalizarBrinco(item.tag) === chave ? { ...item, tag: para, tagLabel: `Brinco ${para}` } : item),
+    vacas: atual.vacas.map((item) => ({ ...item, tag: troca(item.tag) })),
+    saude: atual.saude.map((item) => ({ ...item, tag: troca(item.tag) })),
+    vendas: atual.vendas.map((item) => {
+      if (!item.animais) return { ...item, animal: troca(item.animal) };
+      const animais = item.animais.map(troca);
+      return { ...item, animais, animal: item.animal.startsWith('Lote: ') ? `Lote: ${animais.join(', ')}` : item.animal };
+    }),
+    custos: atual.custos.map((item) => item.animal ? { ...item, animal: troca(item.animal) } : item),
+    animais: atual.animais.map((item) => ({ ...item, brinco: troca(item.brinco) })),
+    lotes: atual.lotes.map((item) => ({ ...item, animais: trocaTodos(item.animais) })),
+    agendados: trocaTodos(atual.agendados),
+    agendamentos: atual.agendamentos.map((item) => ({ ...item, tag: troca(item.tag) })),
+  };
+};
+
+const corrigirCria = (item: CriaRecord, ficha: FichaAnimal): CriaRecord => {
+  const nascimento = ficha.nascimento || item.birth;
+  const peso = numeroBr(ficha.peso ?? '');
+  const aoNascer = item.weightDate === null || item.weightDate === item.birth;
+  const mudouData = (data: string | null): string | null => data === item.birth ? nascimento : data;
+  return {
+    ...item,
+    motherTag: comBrinco(ficha.mae ?? item.motherTag),
+    motherBreed: ficha.raca.trim() || 'Raça não informada',
+    sex: ficha.sexo ?? item.sex,
+    birth: nascimento,
+    weight: peso,
+    weightDate: peso === null ? null : mudouData(item.weightDate) ?? hojeIso(),
+    baseDate: mudouData(item.baseDate),
+    ...(aoNascer ? { birthWeight: peso } : {}),
+    destination: ficha.local?.trim() || item.destination,
+    note: ficha.nota?.trim() || undefined,
+  };
+};
+
+const paraCadastro = (ficha: FichaAnimal, atual?: AnimalCadastrado): AnimalCadastrado => {
+  const peso = numeroBr(ficha.peso ?? '');
+  return {
+    id: atual?.id ?? `animal-${Date.now()}`,
+    ...(atual?.exemplo ? { exemplo: true } : {}),
+    brinco: comBrinco(ficha.brinco),
+    tipo: ficha.tipo ?? 'outro',
+    raca: ficha.raca.trim(),
+    ...(ficha.nascimento ? { nascimento: ficha.nascimento } : {}),
+    peso,
+    ...(peso === null ? {} : { pesoData: peso === atual?.peso ? atual.pesoData ?? hojeIso() : hojeIso() }),
+    local: ficha.local?.trim() ?? '',
+    nota: ficha.nota?.trim() ?? '',
+  };
+};
+
+export const salvarFicha = (original: FichaAnimal, nova: FichaAnimal): boolean => {
+  const atual = listas();
+  if (!original.brinco) return gravarListas({ ...atual, animais: [paraCadastro(nova), ...atual.animais] });
+  const brinco = comBrinco(nova.brinco);
+  const ficha = { ...nova, brinco };
+  const base = brinco === original.brinco ? atual : trocarBrinco(atual, original.brinco, brinco);
+  const mesmo = (tag: string): boolean => normalizarBrinco(tag) === normalizarBrinco(brinco);
+  const raca = ficha.raca.trim();
+  const mae = original.origem === 'matriz' ? brinco : ficha.mae ?? '';
+  return gravarListas({
+    ...base,
+    crias: base.crias.map((item) => {
+      if (original.origem === 'cria' && mesmo(item.calfTag)) return corrigirCria(item, ficha);
+      return mae && raca && normalizarBrinco(item.motherTag) === normalizarBrinco(mae) ? { ...item, motherBreed: raca } : item;
+    }),
+    vacas: original.origem === 'vaca'
+      ? base.vacas.map((item) => mesmo(item.tag) ? { ...item, breed: raca || item.breed, pasture: ficha.local?.trim() || item.pasture, note: ficha.nota?.trim() ?? '' } : item)
+      : base.vacas,
+    animais: original.origem === 'cadastro' ? base.animais.map((item) => mesmo(item.brinco) ? paraCadastro(ficha, item) : item) : base.animais,
+    pesagens: original.origem === 'engorda' && raca ? base.pesagens.map((item) => mesmo(item.tag) ? { ...item, breed: raca } : item) : base.pesagens,
+    saude: original.origem !== 'cria' && raca ? base.saude.map((item) => mesmo(item.tag) ? { ...item, breed: raca } : item) : base.saude,
+  });
+};
+
+/** Motivo para não apagar; vazio quando pode. */
+export const impedeApagar = (dados: DadosFazenda, ficha: FichaAnimal): string => {
+  const saida = dados.saidas.get(normalizarBrinco(ficha.brinco));
+  if (saida) return `Este animal já saiu do rebanho (${textoSaida(saida)}). Para apagar, desfaça a ${saida.motivo} antes.`;
+  if (ficha.origem !== 'matriz') return '';
+  const filhos = dados.crias.filter((item) => normalizarBrinco(item.motherTag) === normalizarBrinco(ficha.brinco)).map((item) => item.calfTag);
+  return `Ela aparece porque é a mãe de ${filhos.join(', ')}. Se a mãe está errada, corrija o brinco aqui.`;
+};
+
+/** Tira o animal de todas as listas. Os custos lançados para ele ficam, porque o dinheiro foi gasto. */
+export const apagarAnimal = (brinco: string): boolean => {
+  const atual = listas();
+  const outro = (tag: string): boolean => normalizarBrinco(tag) !== normalizarBrinco(brinco);
+  return gravarListas({
+    ...atual,
+    crias: atual.crias.filter((item) => outro(item.calfTag)),
+    pesagens: atual.pesagens.filter((item) => outro(item.tag)),
+    vacas: atual.vacas.filter((item) => outro(item.tag)),
+    saude: atual.saude.filter((item) => outro(item.tag)),
+    animais: atual.animais.filter((item) => outro(item.brinco)),
+    lotes: atual.lotes.map((item) => ({ ...item, animais: item.animais.filter(outro) })),
+    agendados: atual.agendados.filter(outro),
+    agendamentos: atual.agendamentos.filter((item) => outro(item.tag)),
+  });
+};

@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react';
-import { fechamentoLote, grupoDrawer, type GrupoAbateAnimal } from '../../data/mockData';
+import { grupoDrawer, type GrupoAbateAnimal } from '../../data/mockData';
 import { Icon } from '../ui/Icon';
 
 export interface GrupoAnimaisDrawerProps {
   readonly open: boolean;
   readonly animals: readonly GrupoAbateAnimal[];
   readonly agendados: readonly string[];
-  readonly closed: boolean;
   readonly onClose: () => void;
   readonly onToggleAgendamento: (animal: GrupoAbateAnimal) => void;
   readonly onWeigh: (animal: GrupoAbateAnimal) => void;
@@ -20,7 +19,6 @@ export const GrupoAnimaisDrawer = ({
   open,
   animals,
   agendados,
-  closed,
   onClose,
   onToggleAgendamento,
   onWeigh,
@@ -49,8 +47,8 @@ export const GrupoAnimaisDrawer = ({
 
   return (
     <aside
-      className={`fixed right-0 top-16 bottom-0 w-full max-w-2xl bg-surface-container-lowest shadow-2xl z-50 flex flex-col transform transition-transform duration-300 ease-in-out ${
-        open ? 'translate-x-0' : 'translate-x-full'
+      className={`fixed right-0 top-16 bottom-0 w-full max-w-2xl bg-surface-container-lowest shadow-2xl z-50 flex flex-col transform transition-[transform,visibility] duration-300 ease-in-out ${
+        open ? 'translate-x-0' : 'invisible translate-x-full'
       }`}
       aria-hidden={!open}
       aria-label={grupoDrawer.title}
@@ -58,30 +56,30 @@ export const GrupoAnimaisDrawer = ({
       <div className="p-space-md bg-primary text-on-primary flex items-start justify-between gap-space-sm">
         <div className="flex items-start gap-space-sm">
           <span className="w-10 h-10 rounded-lg bg-surface-container-lowest/15 flex items-center justify-center shrink-0">
-            <Icon name="groups" size={24} className="text-secondary-fixed" />
+            <Icon name="groups" size={24} className="text-on-primary" />
           </span>
           <span className="flex flex-col">
-            <span className="font-label-sm text-label-sm uppercase tracking-wider text-primary-fixed-dim font-semibold">{grupoDrawer.eyebrow}</span>
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-primary font-semibold">Transição de fase</span>
             <span className="font-headline-sm text-headline-sm font-bold">{grupoDrawer.title}</span>
-            <span className="font-body-sm text-body-sm text-primary-fixed-dim">{grupoDrawer.subtitle}</span>
+            <span className="font-body-sm text-body-sm text-on-primary">{animals.length === 1 ? '1 animal' : `${animals.length} animais`} com 18,5 @ ou mais na última pesagem</span>
           </span>
         </div>
-        <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface-container-lowest/15" aria-label="Fechar">
+        <button type="button" onClick={onClose} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-surface-container-lowest/15" aria-label="Fechar">
           <Icon name="close" size={20} />
         </button>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 px-space-md py-space-sm bg-secondary-fixed/40 border-b border-surface-variant">
+      <div className="grid grid-cols-3 gap-2 px-space-md py-space-sm bg-surface-container-low border-b border-surface-variant">
         <div>
-          <span className="font-label-sm text-label-sm text-on-secondary-fixed-variant uppercase tracking-wider">{grupoDrawer.averageLabel}</span>
+          <span className="font-label-sm text-label-sm text-on-surface-variant">{grupoDrawer.averageLabel}</span>
           <span className="block font-code-tabular font-bold text-primary">{decimal(resumo.pesoMedio)} kg</span>
         </div>
         <div>
-          <span className="font-label-sm text-label-sm text-on-secondary-fixed-variant uppercase tracking-wider">{grupoDrawer.gmdLabel}</span>
-          <span className="block font-code-tabular font-bold text-primary">+{decimal(resumo.gmdMedio)} kg/d</span>
+          <span className="font-label-sm text-label-sm text-on-surface-variant">{grupoDrawer.gmdLabel}</span>
+          <span className="block font-code-tabular font-bold text-primary">{decimal(resumo.gmdMedio)} kg/d</span>
         </div>
         <div>
-          <span className="font-label-sm text-label-sm text-on-secondary-fixed-variant uppercase tracking-wider">{grupoDrawer.readyLabel}</span>
+          <span className="font-label-sm text-label-sm text-on-surface-variant">{grupoDrawer.readyLabel}</span>
           <span className="block font-code-tabular font-bold text-primary">{resumo.prontos} / {animals.length}</span>
         </div>
       </div>
@@ -104,7 +102,7 @@ export const GrupoAnimaisDrawer = ({
             type="checkbox"
             checked={somenteProntos}
             onChange={(event) => setSomenteProntos(event.target.checked)}
-            className="accent-primary w-4 h-4"
+            className="accent-primary w-5 h-5 shrink-0"
           />
           <span className="font-label-md text-label-md text-on-surface-variant">{grupoDrawer.readyOnly}</span>
         </label>
@@ -118,7 +116,7 @@ export const GrupoAnimaisDrawer = ({
           const agendado = agendados.includes(animal.tag);
           return (
             <article key={animal.id} className="p-space-sm rounded-xl bg-surface-container-low flex flex-col sm:flex-row sm:items-center gap-space-sm">
-              <span className="w-11 h-11 rounded-lg bg-surface-container-lowest text-primary font-code-tabular font-bold flex items-center justify-center shrink-0">
+              <span className="h-11 w-fit px-2.5 rounded-lg bg-surface-container-lowest text-primary font-code-tabular font-bold flex items-center justify-center shrink-0">
                 {animal.tag}
               </span>
               <div className="flex-1 min-w-0">
@@ -132,39 +130,33 @@ export const GrupoAnimaisDrawer = ({
               </div>
               <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
                 <span className={`px-2 py-1 rounded-full font-label-sm text-label-sm font-semibold whitespace-nowrap ${
-                  closed
-                    ? 'bg-primary text-on-primary'
-                    : agendado
-                      ? 'bg-secondary-container text-on-secondary-container'
-                      : animal.daysToSlaughter === 0
-                        ? 'bg-tertiary-fixed text-on-tertiary-fixed-variant'
-                        : 'bg-surface-container-high text-on-surface-variant'
+                  agendado
+                    ? 'bg-secondary-container text-on-secondary-container'
+                    : animal.daysToSlaughter === 0
+                      ? 'bg-tertiary-fixed text-on-tertiary-fixed-variant'
+                      : 'bg-surface-container-high text-on-surface-variant'
                 }`}>
-                  {closed
-                    ? fechamentoLote.confirmed
-                    : agendado
-                      ? grupoDrawer.scheduled
-                      : animal.daysToSlaughter === 0
-                        ? grupoDrawer.ready
-                        : `${animal.daysToSlaughter} d p/ abate`}
+                  {agendado
+                    ? grupoDrawer.scheduled
+                    : animal.daysToSlaughter === 0
+                      ? grupoDrawer.ready
+                      : animal.daysToSlaughter < 0 ? 'Sem previsão' : `${animal.daysToSlaughter} d p/ abate`}
                 </span>
-                {!closed && (
-                  <button
-                    type="button"
-                    title={agendado ? grupoDrawer.unschedule : grupoDrawer.schedule}
-                    onClick={() => onToggleAgendamento(animal)}
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-surface-container ${
-                      agendado ? 'bg-secondary text-on-secondary' : 'text-on-surface-variant'
-                    }`}
-                  >
-                    <Icon name={agendado ? 'event_available' : 'event'} size={18} />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  title={agendado ? grupoDrawer.unschedule : grupoDrawer.schedule}
+                  onClick={() => onToggleAgendamento(animal)}
+                  className={`w-11 h-11 rounded-lg flex items-center justify-center hover:bg-surface-container ${
+                    agendado ? 'bg-secondary text-on-secondary' : 'text-on-surface-variant'
+                  }`}
+                >
+                  <Icon name={agendado ? 'event_available' : 'event'} size={18} />
+                </button>
                 <button
                   type="button"
                   title={grupoDrawer.weigh}
                   onClick={() => onWeigh(animal)}
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-secondary hover:bg-surface-container"
+                  className="w-11 h-11 rounded-lg flex items-center justify-center text-secondary hover:bg-surface-container"
                 >
                   <Icon name="scale" size={18} />
                 </button>
@@ -186,9 +178,9 @@ export const GrupoAnimaisDrawer = ({
         <button
           type="button"
           onClick={onSimulate}
-          className="flex-1 py-2.5 rounded-lg bg-primary text-on-primary hover:bg-primary-container font-label-md text-label-md flex items-center justify-center gap-1.5"
+          className="flex-1 py-2.5 rounded-lg bg-primary text-on-primary hover:bg-primary/90 font-label-md text-label-md flex items-center justify-center gap-1.5"
         >
-          <Icon name="calculate" size={18} />
+          <Icon name="sell" size={18} />
           {grupoDrawer.simulate}
         </button>
         <button

@@ -1,249 +1,292 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { SaudeHeader } from '../components/saude/SaudeHeader';
-import { SaudeKpis } from '../components/saude/SaudeKpis';
-import { SaudeBanner } from '../components/saude/SaudeBanner';
+import { useCallback, useMemo, useState } from 'react';
+import { SaudeDrawer, type SaudePayload, type TipoRegistroSaude } from '../components/saude/SaudeDrawer';
 import { SaudeIndicators } from '../components/saude/SaudeIndicators';
-import { SaudeFilters } from '../components/saude/SaudeFilters';
-import { SaudeTable } from '../components/saude/SaudeTable';
-import { SaudeDrawer, type SaudeBaixaPayload } from '../components/saude/SaudeDrawer';
 import { SaudeProtocoloDrawer, type SaudeProtocoloPayload } from '../components/saude/SaudeProtocoloDrawer';
+import { VacinaDrawer, type VacinaPayload } from '../components/saude/VacinaDrawer';
+import { Badge } from '../components/ui/Badge';
+import { DataTable, Dupla, type AcaoLinha, type Coluna } from '../components/ui/DataTable';
 import { DetailDrawer, type DetailSection } from '../components/ui/DetailDrawer';
+import { FilterBar } from '../components/ui/FilterBar';
+import { KpiCards } from '../components/ui/KpiCards';
+import { PageHeader } from '../components/ui/PageHeader';
+import { saudeProtocols, saudeRecords } from '../data/exemplos';
+import type { SaudeProtocol, SaudeRecord } from '../data/mockData';
+import { useAcaoUrl } from '../hooks/useAcaoUrl';
 import { useAppToast } from '../hooks/useAppToast';
+import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { useRegistroOffline } from '../hooks/useOfflineSync';
-import { usePagination } from '../hooks/usePagination';
 import { usePersistentState } from '../hooks/usePersistentState';
-import { saudeProtocols, saudeRecords, saudeTabs, saudeToasts, type EngordaKpi, type SaudeProtocol, type SaudeRecord } from '../data/mockData';
-import { printReportPdf, recordsToReport } from '../utils/reports';
+import { CHAVES } from '../utils/armazenamento';
+import { causasDeBaixa, indicadoresSaude, resumoSaude, vacinaPendente } from '../utils/indicadores';
+import { dataBr, hojeIso, plural } from '../utils/numeros';
+import { concluirProtocolo } from '../utils/protocolos';
+import { comBrinco, conferirBrinco, ehBaixa, localizarAnimal } from '../utils/rebanho';
+import { printReportPdf } from '../utils/reports';
 
-export interface MortalidadeSaudePageProps {
-  readonly preview?: boolean;
-}
+const ABAS = [
+  { id: 'todos', label: 'Todos', icon: 'list_alt' },
+  { id: 'tratamento', label: 'Em tratamento', icon: 'medical_services' },
+  { id: 'vacinas', label: 'Vacinas pendentes', icon: 'vaccines' },
+  { id: 'baixas', label: 'Baixas / óbitos', icon: 'assignment_late' },
+] as const;
+
+const GRAVIDADE: Readonly<Record<SaudeRecord['severity'], string>> = { critical: 'Crítico', high: 'Atenção', routine: 'Rotina' };
+
+const textoData = (item: SaudeRecord): string => !vacinaPendente(item) ? dataBr(item.eventDate)
+  : `${item.eventDate < hojeIso() ? 'Atrasada desde' : 'Aplicar em'} ${dataBr(item.eventDate)}`;
+
+const COLUNAS: readonly Coluna<SaudeRecord>[] = [
+  { titulo: 'Animal', celula: (item) => <Dupla forte cima={item.tag} baixo={item.breed && item.breed !== '-' ? `${item.category} • ${item.breed}` : item.category} /> },
+  { titulo: 'Registro', celula: (item) => <Dupla cima={item.event} baixo={textoData(item)} /> },
+  { titulo: 'Diagnóstico ou causa', celula: (item) => <Dupla cima={item.diagnosis} baixo={item.note} /> },
+  { titulo: 'Local e responsável', celula: (item) => <Dupla cima={item.location} baixo={item.vet} /> },
+  { titulo: 'Situação', celula: (item) => <Badge tone={item.statusTone}>{item.status}{!ehBaixa(item) && item.severity === 'critical' ? ' • crítico' : ''}</Badge> },
+];
 
 export const MortalidadeSaudePage = () => {
-  const [searchParams] = useSearchParams();
   const { showToast } = useAppToast();
   const registrar = useRegistroOffline();
-  const [items, setItems] = usePersistentState<readonly SaudeRecord[]>('boinamao-saude-registros', saudeRecords);
-  const [protocolos, setProtocolos] = usePersistentState<readonly SaudeProtocol[]>('boinamao-saude-protocolos', saudeProtocols);
+  const dados = useDadosFazenda();
+  const { saude, protocolos } = dados;
+  const [, setSaude] = usePersistentState<readonly SaudeRecord[]>(CHAVES.saude, saudeRecords);
+  const [, setProtocolos] = usePersistentState<readonly SaudeProtocol[]>(CHAVES.protocolos, saudeProtocols);
+  const [aba, setAba] = useState<string>('todos');
   const [query, setQuery] = useState('');
-  const [activeTab, setActiveTab] = useState('todos');
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [protocoloDrawerOpen, setProtocoloDrawerOpen] = useState(false);
-  const [selectedTag, setSelectedTag] = useState('');
-  const [laudo, setLaudo] = useState<SaudeRecord | null>(null);
+  const [formulario, setFormulario] = useState<{ readonly tipo: TipoRegistroSaude; readonly tag: string } | null>(null);
+  const [vacina, setVacina] = useState<string | null>(null);
+  const [protocolo, setProtocolo] = useState<SaudeProtocol | 'novo' | null>(null);
+  const [detalhe, setDetalhe] = useState<SaudeRecord | null>(null);
 
-  useEffect(() => {
-    if (searchParams.get('acao') === 'baixa') {
-      setSelectedTag(searchParams.get('brinco') ?? '');
-      setDrawerOpen(true);
-    }
-  }, [searchParams]);
+  useAcaoUrl((parametros) => {
+    const acao = parametros.get('acao');
+    // O atalho pode chegar com outro formulário aberto: fica só o pedido agora.
+    if (acao) { setFormulario(null); setVacina(null); setProtocolo(null); setDetalhe(null); }
+    if (acao === 'baixa' || acao === 'atendimento') setFormulario({ tipo: acao, tag: parametros.get('brinco') ?? '' });
+    if (acao === 'vacina') setVacina(parametros.get('brinco') ?? '');
+    if (parametros.get('aba')) setAba(parametros.get('aba') ?? 'todos');
+  });
 
-  const records = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    return items.filter((record) => {
-      const matchesQuery = !term || [record.tag, record.category, record.diagnosis, record.vet, record.location]
-        .some((value) => value.toLowerCase().includes(term));
-      return matchesQuery && (activeTab === 'todos' || record.filters.includes(activeTab));
-    });
-  }, [items, query, activeTab]);
+  const listas = useMemo<Readonly<Record<string, readonly SaudeRecord[]>>>(() => {
+    const { tratamento, vacinas, baixas } = resumoSaude(dados);
+    return { todos: saude, tratamento, vacinas, baixas };
+  }, [dados, saude]);
 
-  const contagens = useMemo(() => {
-    const additions = Object.fromEntries(saudeTabs.map((tab) => [
-      tab.id,
-      items.filter((item) => item.filters.includes(tab.id)).length
-        - saudeRecords.filter((item) => item.filters.includes(tab.id)).length,
-    ])) as Record<string, number>;
-    return {
-      tabs: saudeTabs.map((tab) => ({
-        ...tab,
-        badge: String(Number(tab.badge) + (additions[tab.id] ?? 0)),
-      })),
-      kpis: {
-        'baixas-mes': String(3 + (additions.baixas ?? 0)),
-        enfermaria: String(7 + (additions.enfermaria ?? 0)),
-      } as Record<string, string>,
-    };
-  }, [items]);
+  const filtrados = useMemo(() => {
+    const termo = query.trim().toLowerCase();
+    return [...(listas[aba] ?? saude)]
+      .filter((item) => !termo || [item.tag, item.category, item.diagnosis, item.vet, item.location].some((texto) => texto.toLowerCase().includes(termo)))
+      .sort((a, b) => b.eventDate.localeCompare(a.eventDate));
+  }, [aba, listas, query, saude]);
 
-  const totalPaginas = Math.max(1, Math.ceil(records.length / 5));
-  const { page, goTo } = usePagination(totalPaginas);
-  const paginaAtual = Math.min(page, totalPaginas);
-  const registrosDaPagina = records.slice((paginaAtual - 1) * 5, paginaAtual * 5);
-
-  const openDrawer = useCallback((tag = '') => {
-    setSelectedTag(tag);
-    setDrawerOpen(true);
-  }, []);
-
-  const showToastTuple = useCallback((tuple: readonly [string, string, string]) => {
-    showToast(tuple[0], tuple[1], tuple[2]);
-  }, [showToast]);
-
-  const exportarRelatorio = useCallback(() => {
-    const report = recordsToReport(records);
+  const exportar = useCallback(() => {
     printReportPdf({
-      title: 'Relatório de Mortalidade & Saúde',
-      eyebrow: 'SANIDADE • SAFRA 2025/2026 • MAI/2026',
-      subtitle: `${records.length} atendimentos/baixas no filtro atual de ${items.length} registros`,
-      lines: ['Inventário sanitário atualizado', 'Laudos e protocolos vinculados ao prontuário'],
-      columns: report.columns,
-      rows: report.rows,
-      filename: 'relatorio-mortalidade-saude',
+      title: 'Relatório de Saúde & Mortalidade',
+      subtitle: `${filtrados.length} de ${saude.length} registros`,
+      columns: ['Data', 'Animal', 'Registro', 'Diagnóstico ou causa', 'Local', 'Responsável', 'Situação'],
+      rows: filtrados.map((item) => [dataBr(item.eventDate), `${item.tag} ${item.category}`, item.event, item.diagnosis, item.location, item.vet, item.status]),
     });
-    showToastTuple(saudeToasts.export);
-  }, [items.length, records, showToastTuple]);
+  }, [filtrados, saude.length]);
 
-  const handleSaveBaixa = useCallback((payload: SaudeBaixaPayload) => {
-    const critico = payload.severity.toLowerCase().startsWith('cr');
-    const alto = payload.severity.toLowerCase().startsWith('al') || payload.severity.toLowerCase().startsWith('el');
-    const novoRegistro: SaudeRecord = {
-      id: `baixa-${Date.now()}`,
-      tag: payload.tag || 'Sem identificação',
-      category: 'Rebanho geral',
-      breed: '-',
-      event: 'Baixa / óbito registrado',
+  const salvar = useCallback((payload: SaudePayload) => {
+    const baixa = payload.tipo === 'baixa';
+    const animal = localizarAnimal(dados, payload.tag);
+    const novo: SaudeRecord = {
+      id: `${baixa ? 'baixa' : 'atendimento'}-${Date.now()}`,
+      tag: animal?.brinco ?? comBrinco(payload.tag),
+      category: animal?.categoria ?? 'Fora das listas',
+      breed: animal?.raca ?? '',
+      event: baixa ? 'Baixa / óbito' : 'Atendimento',
       eventDate: payload.date,
       diagnosis: payload.cause,
       cause: payload.cause,
       location: payload.destination,
       vet: payload.vet,
-      status: 'Baixa confirmada',
-      statusTone: 'error',
-      severity: critico ? 'critical' : alto ? 'high' : 'routine',
-      note: payload.notes || `Checklist: ${payload.checks.filter(Boolean).length}/${payload.checks.length} itens confirmados`,
-      checks: payload.checks,
-      filters: ['todos', 'baixas', payload.cause],
+      status: baixa ? 'Baixa confirmada' : 'Em tratamento',
+      statusTone: baixa ? 'error' : 'warning',
+      severity: baixa || payload.severity === 'Crítico' ? 'critical' : payload.severity === 'Atenção' ? 'high' : 'routine',
+      note: payload.notes.trim(),
+      ...(baixa ? { checks: payload.checks } : {}),
+      filters: ['todos', baixa ? 'baixas' : 'enfermaria'],
     };
-    setItems((current) => [novoRegistro, ...current]);
-    setDrawerOpen(false);
-    const pendente = registrar({
-      modulo: 'Mortalidade & Saúde',
-      titulo: 'Baixa / óbito no curral',
-      detalhe: `${novoRegistro.tag} • ${novoRegistro.diagnosis} • Resp.: ${payload.vet}`,
-      icone: 'report',
+    setSaude((current) => [novo, ...current]);
+    setFormulario(null);
+    setAba('todos');
+    setQuery('');
+    registrar({
+      modulo: 'Saúde',
+      titulo: baixa ? 'Baixa / óbito registrado' : 'Atendimento registrado',
+      detalhe: `${novo.tag} • ${novo.diagnosis} • ${payload.vet}`,
+      icone: baixa ? 'report' : 'medical_services',
       payload,
     });
     showToast(
-      saudeToasts.baixa[0],
-      `${novoRegistro.tag} • ${novoRegistro.diagnosis} • ${novoRegistro.location} • Resp.: ${payload.vet}. Inventário e prontuário atualizados.${pendente ? ' Pendente de sincronização.' : ''}`,
-      saudeToasts.baixa[2],
+      baixa ? 'Baixa registrada' : 'Atendimento registrado',
+      `${novo.tag} • ${novo.diagnosis}. ${baixa ? 'O animal saiu das listas do rebanho. ' : ''}Salvo neste aparelho.`,
+      baixa ? 'report' : 'medical_services',
     );
-  }, [registrar, showToast]);
+  }, [dados, registrar, setSaude, showToast]);
 
-  const handleSaveProtocolo = useCallback((payload: SaudeProtocoloPayload) => {
-    const novo: SaudeProtocol = {
-      title: payload.title,
-      detail: payload.detail,
-      next: payload.next,
-      icon: payload.icon,
-      tone: payload.tone,
-      notes: payload.notes,
-    };
-    setProtocolos((current) => [novo, ...current]);
-    setProtocoloDrawerOpen(false);
-    const pendente = registrar({
-      modulo: 'Mortalidade & Saúde',
-      titulo: 'Novo protocolo sanitário',
-      detalhe: `${novo.title} • ${novo.detail} • ${novo.next}`,
-      icone: novo.icon,
-      payload,
+  const concluir = useCallback((item: SaudeRecord) => {
+    const vacina = vacinaPendente(item);
+    const status = vacina ? 'Vacina aplicada' : 'Alta concedida';
+    setSaude((current) => current.map((registro) => registro.id === item.id
+      ? { ...registro, status, statusTone: 'success', ...(vacina ? { eventDate: hojeIso() } : {}), filters: ['todos', 'altas'], note: `${status} em ${dataBr(hojeIso())}` }
+      : registro));
+    registrar({ modulo: 'Saúde', titulo: status, detalhe: `${item.tag} • ${item.diagnosis}`, icone: 'check_circle', payload: { tag: item.tag, data: hojeIso() } });
+    showToast(status, `${item.tag} • ${item.diagnosis}. Salvo neste aparelho.`, 'check_circle');
+  }, [registrar, setSaude, showToast]);
+
+  const desfazerBaixa = useCallback((item: SaudeRecord) => {
+    if (!window.confirm(`Desfazer a baixa do animal ${item.tag}? Ele volta para as listas do rebanho.`)) return;
+    setSaude((current) => current.filter((registro) => registro.id !== item.id));
+    registrar({ modulo: 'Saúde', titulo: 'Baixa desfeita', detalhe: item.tag, icone: 'undo', payload: { tag: item.tag } });
+    showToast('Baixa desfeita', `${item.tag} voltou para as listas do rebanho.`, 'undo');
+  }, [registrar, setSaude, showToast]);
+
+  const salvarVacina = useCallback((payload: VacinaPayload) => {
+    const agora = Date.now();
+    const novos = payload.animais.map((animal, posicao): SaudeRecord => {
+      const conhecido = localizarAnimal(dados, animal.brinco);
+      return {
+        id: `vacina-${posicao}-${agora}`,
+        tag: animal.brinco,
+        category: conhecido?.categoria ?? 'Fora das listas',
+        breed: conhecido?.raca ?? '',
+        event: 'Vacina',
+        eventDate: payload.data,
+        diagnosis: payload.vacina,
+        cause: payload.vacina,
+        location: animal.local || '—',
+        vet: payload.responsavel,
+        status: payload.aplicada ? 'Vacina aplicada' : 'Vacina pendente',
+        statusTone: payload.aplicada ? 'success' : 'warning',
+        severity: 'routine',
+        note: payload.nota,
+        filters: ['todos', payload.aplicada ? 'altas' : 'vacinas'],
+      };
     });
-    showToast(
-      saudeToasts.protocol[0],
-      `${novo.title} adicionado aos protocolos ativos e ao calendário sanitário da safra.${pendente ? ' Pendente de sincronização.' : ''}`,
-      saudeToasts.protocol[2],
-    );
-  }, [registrar, showToast]);
+    const quantos = plural(novos.length, 'animal', 'animais');
+    setSaude((current) => [...novos, ...current]);
+    setVacina(null);
+    setAba(payload.aplicada ? 'todos' : 'vacinas');
+    setQuery('');
+    registrar({ modulo: 'Saúde', titulo: payload.aplicada ? 'Vacina aplicada' : 'Vacina pendente', detalhe: `${payload.vacina} • ${quantos} • ${dataBr(payload.data)}`, icone: 'vaccines', payload: novos });
+    showToast(payload.aplicada ? 'Vacina registrada' : 'Vacina marcada', `${payload.vacina} para ${quantos}, ${payload.aplicada ? 'aplicada em' : 'para aplicar em'} ${dataBr(payload.data)}.`, 'vaccines');
+  }, [dados, registrar, setSaude, showToast]);
 
-  const handleTableAction = useCallback((record: SaudeRecord, kind: string) => {
-    if (kind === 'baixa') {
-      openDrawer(record.tag);
-      return;
-    }
-    if (kind === 'treat') {
-      setItems((current) => current.map((item) => item.id === record.id
-        ? { ...item, status: 'Em tratamento', statusTone: 'warning', note: `Atendimento registrado em ${new Date().toLocaleDateString('pt-BR')}` }
-        : item));
-      showToast(saudeToasts.treat[0], `Atendimento de ${record.diagnosis} registrado para ${record.tag}.`, saudeToasts.treat[2]);
-      return;
-    }
-    setLaudo(record);
-  }, [openDrawer, showToast]);
+  const apagarRegistro = (item: SaudeRecord) => {
+    if (!window.confirm(`Apagar este registro de ${item.tag} (${item.diagnosis})? Use só se foi lançado errado.`)) return;
+    setSaude((current) => current.filter((registro) => registro.id !== item.id));
+    setDetalhe(null);
+    registrar({ modulo: 'Saúde', titulo: 'Registro apagado', detalhe: `${item.tag} • ${item.diagnosis}`, icone: 'delete', payload: item });
+    showToast('Registro apagado', `${item.tag} • ${item.diagnosis}.`, 'delete');
+  };
 
-  const laudoSections = useMemo<readonly DetailSection[]>(() => laudo ? [
+  const salvarProtocolo = useCallback((payload: SaudeProtocoloPayload) => {
+    const antigo = protocolo === 'novo' ? null : protocolo;
+    const novo: SaudeProtocol = { ...(antigo ?? { id: `protocolo-${Date.now()}` }), ...payload };
+    setProtocolos((current) => antigo ? current.map((item) => item.id === antigo.id ? novo : item) : [novo, ...current]);
+    setProtocolo(null);
+    registrar({ modulo: 'Saúde', titulo: antigo ? 'Protocolo corrigido' : 'Novo protocolo sanitário', detalhe: novo.title, icone: novo.icon, payload: novo });
+    showToast(antigo ? 'Protocolo corrigido' : 'Protocolo criado', `${novo.title}. Salvo neste aparelho.`, novo.icon);
+  }, [protocolo, registrar, setProtocolos, showToast]);
+
+  const protocoloFeito = (item: SaudeProtocol) => {
+    const feito = concluirProtocolo(item);
+    setProtocolos((current) => current.map((outro) => outro.id === item.id ? feito : outro));
+    registrar({ modulo: 'Saúde', titulo: 'Protocolo feito', detalhe: item.title, icone: 'check_circle', payload: feito });
+    showToast('Marcado como feito', `${item.title}. ${feito.date ? `Próxima data: ${dataBr(feito.date)}.` : 'Não tem próxima data.'}`, 'check_circle');
+  };
+
+  const apagarProtocolo = (item: SaudeProtocol) => {
+    if (!window.confirm(`Apagar o protocolo "${item.title}"?`)) return;
+    setProtocolos((current) => current.filter((outro) => outro.id !== item.id));
+    registrar({ modulo: 'Saúde', titulo: 'Protocolo apagado', detalhe: item.title, icone: 'delete', payload: item });
+    showToast('Protocolo apagado', item.title, 'delete');
+  };
+
+  const acoes = (item: SaudeRecord): readonly AcaoLinha[] => [
+    ...(listas.tratamento.includes(item) ? [
+      { label: 'Dar alta', icon: 'check_circle', tom: 'principal' as const, onClick: () => concluir(item) },
+      { label: 'Baixa', icon: 'report', tom: 'perigo' as const, onClick: () => setFormulario({ tipo: 'baixa', tag: item.tag }) },
+    ] : []),
+    ...(listas.vacinas.includes(item) ? [{ label: 'Vacina aplicada', icon: 'vaccines', tom: 'principal' as const, onClick: () => concluir(item) }] : []),
+    ...(ehBaixa(item) ? [{ label: 'Desfazer', icon: 'undo', onClick: () => desfazerBaixa(item) }] : []),
+    { label: 'Ficha', icon: 'description', onClick: () => setDetalhe(item) },
+  ];
+
+  const secoes = useMemo<readonly DetailSection[]>(() => detalhe ? [
     {
-      title: 'Atendimento',
+      title: 'Animal',
       rows: [
-        { label: 'Animal', value: `${laudo.tag} • ${laudo.category}`, icon: 'badge' },
-        { label: 'Evento', value: `${laudo.event} • ${laudo.eventDate}`, icon: 'event' },
-        { label: 'Raça', value: laudo.breed, icon: 'pets' },
-        { label: 'Local', value: laudo.location, icon: 'place' },
+        { label: 'Brinco', value: detalhe.tag, icon: 'badge' },
+        { label: 'Categoria', value: detalhe.category, icon: 'pets' },
+        ...(detalhe.breed && detalhe.breed !== '-' ? [{ label: 'Raça', value: detalhe.breed, icon: 'pets' }] : []),
+        { label: 'Local', value: detalhe.location, icon: 'place' },
       ],
     },
     {
-      title: 'Diagnóstico',
+      title: detalhe.event,
       rows: [
-        { label: 'Diagnóstico', value: laudo.diagnosis, icon: 'medical_services' },
-        { label: 'Responsável', value: laudo.vet, icon: 'person' },
-        { label: 'Severidade', value: laudo.severity === 'critical' ? 'Crítico' : laudo.severity === 'high' ? 'Atenção' : 'Rotina', icon: 'priority_high' },
-        { label: 'Evolução', value: laudo.status, icon: 'verified' },
-        { label: 'Observações', value: laudo.note, icon: 'notes' },
-        ...(laudo.checks ? [{ label: 'Checklist', value: `${laudo.checks.filter(Boolean).length}/${laudo.checks.length} itens confirmados`, icon: 'fact_check' }] : []),
+        { label: 'Data', value: dataBr(detalhe.eventDate), icon: 'event' },
+        { label: 'Diagnóstico', value: detalhe.diagnosis, icon: 'medical_services' },
+        ...(detalhe.cause !== detalhe.diagnosis ? [{ label: 'Causa', value: detalhe.cause, icon: 'info' }] : []),
+        { label: 'Gravidade', value: GRAVIDADE[detalhe.severity], icon: 'priority_high' },
+        { label: 'Responsável', value: detalhe.vet, icon: 'person' },
+        { label: 'Situação', value: detalhe.status, icon: 'verified' },
+        ...(detalhe.note ? [{ label: 'Observações', value: detalhe.note, icon: 'notes' }] : []),
+        ...(detalhe.checks ? [{ label: 'Conferência', value: `${detalhe.checks.filter(Boolean).length} de ${detalhe.checks.length} itens`, icon: 'fact_check' }] : []),
       ],
     },
-  ] : [], [laudo]);
+  ] : [], [detalhe]);
 
   return (
-    <div className="flex flex-col w-full gap-space-lg">
-      <SaudeHeader
-        onAction={(kind) => {
-          if (kind === 'baixa') openDrawer();
-          if (kind === 'protocolo') setProtocoloDrawerOpen(true);
-          if (kind === 'export') exportarRelatorio();
-        }}
+    <div className="flex w-full flex-col gap-space-md">
+      <PageHeader
+        titulo="Saúde"
+        descricao="Tratamentos, vacinas e baixas de todo o rebanho. A baixa lançada aqui tira o animal das outras telas."
+        acoes={[
+          { label: 'Registrar atendimento', icon: 'medical_services', onClick: () => setFormulario({ tipo: 'atendimento', tag: '' }) },
+          { label: 'Lançar vacina', icon: 'vaccines', onClick: () => setVacina('') },
+          { label: 'Registrar baixa', icon: 'report', onClick: () => setFormulario({ tipo: 'baixa', tag: '' }) },
+          { label: 'Novo protocolo', icon: 'fact_check', onClick: () => setProtocolo('novo') },
+          { label: 'Exportar PDF', icon: 'picture_as_pdf', onClick: exportar },
+        ]}
       />
-      <SaudeKpis
-        valueOverrides={contagens.kpis}
-        onSelect={(kpi: EngordaKpi) => showToast(kpi.label, `${contagens.kpis[kpi.id] ?? kpi.value} ${kpi.unit} - ${kpi.details.map((detail) => `${detail.label}: ${detail.value}`).join(' • ')}`, kpi.icon)}
+      <KpiCards kpis={indicadoresSaude(dados)} />
+      <FilterBar
+        tabs={ABAS.map((item) => ({ ...item, badge: String(listas[item.id].length) }))}
+        active={aba}
+        onChange={setAba}
+        query={query}
+        onQuery={setQuery}
+        placeholder="Buscar brinco, diagnóstico, local ou responsável"
       />
-      <SaudeBanner
-        onViewPending={() => setActiveTab('vacinas')}
-        onLaunchDose={() => setProtocoloDrawerOpen(true)}
-      />
-      <SaudeIndicators
-        protocols={protocolos}
-        onSelectCause={(label) => showToast(saudeToasts.laudo[0], `Causa selecionada: ${label}. ${saudeToasts.laudo[1]}`, saudeToasts.laudo[2])}
-        onSelectProtocol={(title) => showToast('Protocolo Sanitário', `Protocolo ${title}: acompanhamento no calendário sanitário da safra.`, 'vaccines')}
-      />
-      <SaudeFilters query={query} onQuery={setQuery} activeTab={activeTab} onTab={setActiveTab} visibleCount={records.length} tabs={contagens.tabs} />
-      <SaudeTable
-        records={registrosDaPagina}
-        page={paginaAtual}
-        totalPages={totalPaginas}
-        totalCount={records.length}
-        onAction={handleTableAction}
-        onPage={goTo}
-      />
+      <DataTable itens={filtrados} chave={(item) => item.id} colunas={COLUNAS} acoes={acoes} vazio="Nenhum registro neste filtro." nome={['registro', 'registros']} />
+      <SaudeIndicators protocols={protocolos} causes={causasDeBaixa(saude)} onDone={protocoloFeito} onEdit={setProtocolo} onDelete={apagarProtocolo} />
+
       <SaudeDrawer
-        open={drawerOpen}
-        recordTag={selectedTag}
-        onClose={() => setDrawerOpen(false)}
-        onSave={handleSaveBaixa}
+        open={formulario !== null}
+        tipo={formulario?.tipo ?? 'atendimento'}
+        recordTag={formulario?.tag}
+        conferir={(brinco) => conferirBrinco(dados, brinco)}
+        onClose={() => setFormulario(null)}
+        onSave={salvar}
       />
-      <SaudeProtocoloDrawer
-        open={protocoloDrawerOpen}
-        onClose={() => setProtocoloDrawerOpen(false)}
-        onSave={handleSaveProtocolo}
-      />
+      <VacinaDrawer dados={dados} alvo={vacina} onClose={() => setVacina(null)} onSave={salvarVacina} />
+      <SaudeProtocoloDrawer alvo={protocolo} onClose={() => setProtocolo(null)} onSave={salvarProtocolo} />
       <DetailDrawer
-        open={Boolean(laudo)}
-        title={laudo ? `Laudo ${laudo.tag}` : 'Laudo Veterinário'}
-        subtitle={laudo?.diagnosis}
+        open={Boolean(detalhe)}
+        title={detalhe ? `Animal ${detalhe.tag}` : 'Animal'}
+        subtitle={detalhe?.diagnosis}
         icon="description"
-        sections={laudoSections}
-        onClose={() => setLaudo(null)}
+        sections={secoes}
+        footer={detalhe && !ehBaixa(detalhe) ? (
+          <button type="button" onClick={() => apagarRegistro(detalhe)} className="min-h-11 w-full rounded-lg bg-surface-container-lowest py-2.5 font-label-md text-label-md text-error hover:bg-surface-container">
+            Apagar registro lançado errado
+          </button>
+        ) : undefined}
+        onClose={() => setDetalhe(null)}
       />
     </div>
   );

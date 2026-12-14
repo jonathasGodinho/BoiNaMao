@@ -1,152 +1,100 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { saudeProtocoloDrawer, type SaudeProtocol } from '../../data/mockData';
+import { REPETICOES } from '../../utils/protocolos';
+import { BOTAO_NEUTRO, BOTAO_PRINCIPAL, CAMPO, Gaveta, GavetaTopo, ROTULO } from '../ui/Gaveta';
 import { Icon } from '../ui/Icon';
 
-export interface SaudeProtocoloPayload extends SaudeProtocol {
-  readonly notes: string;
-}
+export type SaudeProtocoloPayload = Omit<SaudeProtocol, 'id' | 'exemplo' | 'doneAt'>;
 
 export interface SaudeProtocoloDrawerProps {
-  readonly open: boolean;
+  /** Protocolo para corrigir, "novo" para criar, null com a gaveta fechada. */
+  readonly alvo: SaudeProtocol | 'novo' | null;
   readonly onClose: () => void;
   readonly onSave: (payload: SaudeProtocoloPayload) => void;
 }
 
-export const SaudeProtocoloDrawer = ({ open, onClose, onSave }: SaudeProtocoloDrawerProps) => {
-  const [title, setTitle] = useState('');
-  const [typeIndex, setTypeIndex] = useState(0);
-  const [detail, setDetail] = useState('');
-  const [next, setNext] = useState('');
-  const [tone, setTone] = useState<SaudeProtocol['tone']>('neutral');
-  const [notes, setNotes] = useState('');
-
-  useEffect(() => {
-    if (!open) return;
-    setTitle('');
-    setTypeIndex(0);
-    setDetail('');
-    setNext('');
-    setTone('neutral');
-    setNotes('');
-  }, [open]);
-
-  const selectedType = saudeProtocoloDrawer.types[typeIndex] ?? saudeProtocoloDrawer.types[0];
+const Conteudo = ({ original, onClose, onSave }: { readonly original: SaudeProtocol | null; readonly onClose: () => void; readonly onSave: SaudeProtocoloDrawerProps['onSave'] }) => {
+  const [title, setTitle] = useState(original?.title ?? '');
+  const [icon, setIcon] = useState<string>(original?.icon ?? saudeProtocoloDrawer.types[0].icon);
+  const [detail, setDetail] = useState(original?.detail ?? '');
+  const [date, setDate] = useState(original?.date ?? '');
+  const [repeat, setRepeat] = useState(original?.repeat ?? 0);
+  const [next, setNext] = useState(original?.next ?? '');
+  const [notes, setNotes] = useState(original?.notes ?? '');
+  const falta = !title.trim() ? 'Falta o nome.'
+    : !detail.trim() ? 'Falta dizer para quais animais.'
+      : !date && !next.trim() && !original?.doneAt ? 'Escolha a data ou escreva quando fazer.' : '';
 
   return (
-    <aside
-      className={`fixed right-0 top-16 bottom-0 w-full max-w-md bg-surface-container-lowest shadow-2xl z-50 flex flex-col transform transition-transform duration-300 ease-in-out ${
-        open ? 'translate-x-0' : 'translate-x-full'
-      }`}
-      aria-hidden={!open}
-    >
-      <div className="p-space-md bg-primary text-on-primary flex items-center justify-between gap-space-sm">
-        <div className="flex items-center gap-space-sm">
-          <span className="w-10 h-10 rounded-lg bg-surface-container-lowest/15 flex items-center justify-center">
-            <Icon name="vaccines" size={24} className="text-secondary-fixed" />
-          </span>
-          <span className="flex flex-col">
-            <span className="font-headline-sm text-headline-sm font-bold">{saudeProtocoloDrawer.title}</span>
-            <span className="font-body-sm text-body-sm text-primary-fixed-dim">{saudeProtocoloDrawer.subtitle}</span>
-          </span>
+    <>
+      <GavetaTopo titulo={original ? 'Corrigir protocolo' : 'Novo protocolo'} descricao="Vacina ou cuidado que a fazenda precisa lembrar." onClose={onClose} />
+      <form
+        id="protocolo-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (falta) return;
+          onSave({
+            title: title.trim(), icon, detail: detail.trim(), notes: notes.trim() || undefined,
+            date: date || undefined, repeat: date && repeat ? repeat : undefined, next: date ? undefined : next.trim() || undefined,
+          });
+        }}
+        className="flex flex-1 flex-col gap-space-md overflow-y-auto p-space-md"
+      >
+        <label className={ROTULO}>
+          Nome
+          <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ex.: Vacina de brucelose" className={CAMPO} />
+        </label>
+        <label className={ROTULO}>
+          Tipo
+          <select value={icon} onChange={(event) => setIcon(event.target.value)} className={CAMPO}>
+            {saudeProtocoloDrawer.types.map((tipo) => <option key={tipo.icon} value={tipo.icon}>{tipo.label}</option>)}
+          </select>
+        </label>
+        <label className={ROTULO}>
+          Para quais animais
+          <input value={detail} onChange={(event) => setDetail(event.target.value)} placeholder="Ex.: todas as vacas do Pasto 12" className={CAMPO} />
+        </label>
+        <label className={ROTULO}>
+          Próxima data
+          <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={CAMPO} />
+        </label>
+        {date ? (
+          <label className={ROTULO}>
+            Repetir
+            <select value={repeat} onChange={(event) => setRepeat(Number(event.target.value))} className={CAMPO}>
+              {REPETICOES.map((item) => <option key={item.dias} value={item.dias}>{item.label}</option>)}
+            </select>
+            <span className="font-body-sm text-body-sm">Ao tocar em "Feito", o sistema já marca a próxima data.</span>
+          </label>
+        ) : (
+          <label className={ROTULO}>
+            Sem data certa? Escreva quando fazer
+            <input value={next} onChange={(event) => setNext(event.target.value)} placeholder="Ex.: em todo nascimento" className={CAMPO} />
+          </label>
+        )}
+        <label className={ROTULO}>
+          Observações
+          <textarea rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Se quiser" className={`${CAMPO} resize-none`} />
+        </label>
+      </form>
+      <div className="flex flex-col gap-space-sm bg-surface-container-low p-space-md">
+        {falta && <p className="font-body-sm text-body-sm text-on-surface-variant">{falta}</p>}
+        <div className="flex gap-space-sm">
+          <button type="button" onClick={onClose} className={BOTAO_NEUTRO}>Cancelar</button>
+          <button type="submit" form="protocolo-form" disabled={Boolean(falta)} className={BOTAO_PRINCIPAL}>
+            <Icon name="done_all" size={18} />
+            {original ? 'Salvar correção' : 'Salvar protocolo'}
+          </button>
         </div>
-        <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface-container-lowest/15" aria-label="Fechar">
-          <Icon name="close" size={20} />
-        </button>
       </div>
-
-      <div className="px-space-md py-2.5 bg-secondary-fixed/50 flex items-center gap-2 font-body-sm text-body-sm text-on-secondary-fixed-variant">
-        <Icon name="event" size={16} />
-        O protocolo será adicionado aos Protocolos Ativos e ao calendário sanitário da safra.
-      </div>
-
-      <div className="p-space-md flex-1 overflow-y-auto flex flex-col gap-space-md">
-        <label className="flex flex-col gap-1.5">
-          <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">{saudeProtocoloDrawer.nameLabel}</span>
-          <input
-            type="text"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder={saudeProtocoloDrawer.namePlaceholder}
-            className="px-3 py-2.5 rounded-lg bg-surface-container-low text-on-surface font-body-md text-body-md outline-none focus:ring-2 focus:ring-primary placeholder:text-on-surface-variant"
-          />
-        </label>
-
-        <label className="flex flex-col gap-1.5">
-          <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">{saudeProtocoloDrawer.typeLabel}</span>
-          <select
-            value={String(typeIndex)}
-            onChange={(event) => setTypeIndex(Number(event.target.value))}
-            className="w-full px-3 py-2.5 rounded-lg bg-surface-container-low text-on-surface font-body-md text-body-md outline-none focus:ring-2 focus:ring-primary cursor-pointer"
-          >
-            {saudeProtocoloDrawer.types.map((type, index) => (
-              <option key={type.label} value={index}>{type.label}</option>
-            ))}
-          </select>
-        </label>
-
-        <label className="flex flex-col gap-1.5">
-          <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">{saudeProtocoloDrawer.detailLabel}</span>
-          <input
-            type="text"
-            value={detail}
-            onChange={(event) => setDetail(event.target.value)}
-            placeholder={saudeProtocoloDrawer.detailPlaceholder}
-            className="px-3 py-2.5 rounded-lg bg-surface-container-low text-on-surface font-body-md text-body-md outline-none focus:ring-2 focus:ring-primary placeholder:text-on-surface-variant"
-          />
-        </label>
-
-        <label className="flex flex-col gap-1.5">
-          <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">{saudeProtocoloDrawer.nextLabel}</span>
-          <input
-            type="text"
-            value={next}
-            onChange={(event) => setNext(event.target.value)}
-            placeholder={saudeProtocoloDrawer.nextPlaceholder}
-            className="px-3 py-2.5 rounded-lg bg-surface-container-low text-on-surface font-body-md text-body-md outline-none focus:ring-2 focus:ring-primary placeholder:text-on-surface-variant"
-          />
-        </label>
-
-        <label className="flex flex-col gap-1.5">
-          <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">{saudeProtocoloDrawer.toneLabel}</span>
-          <select
-            value={tone}
-            onChange={(event) => setTone(event.target.value as SaudeProtocol['tone'])}
-            className="w-full px-3 py-2.5 rounded-lg bg-surface-container-low text-on-surface font-body-md text-body-md outline-none focus:ring-2 focus:ring-primary cursor-pointer"
-          >
-            {saudeProtocoloDrawer.tones.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-        </label>
-
-        <label className="flex flex-col gap-1.5">
-          <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">{saudeProtocoloDrawer.notesLabel}</span>
-          <textarea
-            rows={3}
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-            placeholder={saudeProtocoloDrawer.notesPlaceholder}
-            className="w-full px-3 py-2.5 rounded-lg bg-surface-container-low text-on-surface font-body-md text-body-md outline-none focus:ring-2 focus:ring-primary resize-none placeholder:text-on-surface-variant"
-          />
-        </label>
-      </div>
-
-      <div className="p-space-md bg-surface-container-low flex items-center gap-space-sm">
-        <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-lg bg-surface-container-lowest text-on-surface-variant font-label-md text-label-md hover:bg-surface-container">
-          {saudeProtocoloDrawer.cancel}
-        </button>
-        <button
-          type="button"
-          onClick={() => onSave({ title: title.trim(), icon: selectedType.icon, detail: detail.trim(), next: next.trim(), tone, notes })}
-          disabled={!title.trim() || !detail.trim() || !next.trim()}
-          className="flex-1 py-2.5 rounded-lg bg-primary text-on-primary hover:bg-primary-container disabled:opacity-40 disabled:cursor-not-allowed font-label-md text-label-md flex items-center justify-center gap-1.5"
-        >
-          <Icon name="done_all" size={18} />
-          {saudeProtocoloDrawer.save}
-        </button>
-      </div>
-    </aside>
+    </>
   );
 };
+
+export const SaudeProtocoloDrawer = ({ alvo, onClose, onSave }: SaudeProtocoloDrawerProps) => (
+  <Gaveta open={alvo !== null} titulo="Protocolo">
+    {alvo && <Conteudo key={alvo === 'novo' ? 'novo' : alvo.id} original={alvo === 'novo' ? null : alvo} onClose={onClose} onSave={onSave} />}
+  </Gaveta>
+);
 
 export default SaudeProtocoloDrawer;

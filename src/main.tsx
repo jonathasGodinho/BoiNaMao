@@ -6,13 +6,17 @@ import { ToastProvider } from './hooks/useAppToast';
 import { AppSettingsProvider } from './hooks/useAppSettings';
 import { CatalogsProvider } from './hooks/useCatalogs';
 import { OfflineSyncProvider } from './hooks/useOfflineSync';
+import { prepararDados } from './utils/migracao';
+import { protegerListas } from './utils/nuvem';
+import { ativarFuncionamentoOffline } from './utils/offline';
 
-export interface MainProps {
-  readonly children?: never;
-}
 
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('Root element not found');
+
+prepararDados();
+protegerListas();
+ativarFuncionamentoOffline();
 
 createRoot(rootElement).render(
   <StrictMode>

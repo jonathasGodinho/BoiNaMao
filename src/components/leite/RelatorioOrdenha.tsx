@@ -1,126 +1,117 @@
-import { relatorioOrdenha, type OrdenhaDiaria } from '../../data/mockData';
+import type { OrdenhaDiaria } from '../../data/mockData';
+import { litros } from '../../utils/numeros';
+import type { MesOrdenha } from '../../utils/ordenhaMensal';
+import { Badge } from '../ui/Badge';
+import { DataTable, type Coluna } from '../ui/DataTable';
+import { FilterSelect } from '../ui/FilterBar';
 import { Icon } from '../ui/Icon';
-import { ProgressBar } from '../ui/ProgressBar';
+import { GraficoOrdenhaMes } from './GraficoOrdenhaMes';
 
 export interface RelatorioOrdenhaProps {
-  readonly records: readonly OrdenhaDiaria[];
+  readonly meses: readonly MesOrdenha[];
+  readonly mes: MesOrdenha | undefined;
+  readonly onMes: (mes: string) => void;
   readonly onEditDay: (record: OrdenhaDiaria) => void;
-  readonly onExport: () => void;
+  readonly onLancarDia: (data: string) => void;
+  readonly onExport: (mes: MesOrdenha) => void;
 }
 
-const formatar = (valor: number): string => valor.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
-const formatarMedia = (valor: number): string => valor.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+/** Acima disso, a lista de dias sem ordenha só atrapalha: mostra a quantidade. */
+const MAXIMO_FALTAS = 10;
 
-export const RelatorioOrdenha = ({ records, onEditDay, onExport }: RelatorioOrdenhaProps) => {
-  const dias = [...records].sort((a, b) => a.date.localeCompare(b.date)).slice(-30);
-  const total = dias.reduce((soma, registro) => soma + registro.liters, 0);
-  const media = dias.length > 0 ? total / dias.length : 0;
-  const maximo = Math.max(...dias.map((registro) => registro.liters), 1);
-  const faltam = Math.max(30 - dias.length, 0);
+export const RelatorioOrdenha = ({ meses, mes, onMes, onEditDay, onLancarDia, onExport }: RelatorioOrdenhaProps) => {
+  if (!mes) {
+    return (
+      <section className="card-surface p-space-md">
+        <h2 className="font-headline-sm text-headline-sm text-primary">Ordenha por mês</h2>
+        <p className="mt-1 font-body-md text-body-md text-on-surface-variant">Lance a primeira ordenha do dia para começar o mês.</p>
+      </section>
+    );
+  }
+
+  const maximo = Math.max(...mes.dias.map((registro) => registro.liters), 1);
+  const colunas: readonly Coluna<OrdenhaDiaria>[] = [
+    { titulo: 'Data', celula: (registro) => <span className="font-semibold tabular-nums">{registro.label}</span> },
+    {
+      titulo: 'Litros no dia',
+      celula: (registro) => (
+        <span className="flex items-center gap-space-sm">
+          <span className="w-16 shrink-0 font-semibold tabular-nums text-primary">{litros(registro.liters)} L</span>
+          <span className="hidden h-2 w-48 overflow-hidden rounded-full bg-surface-container-high xl:block">
+            <span className="block h-full rounded-full bg-primary" style={{ width: `${(registro.liters / maximo) * 100}%` }} />
+          </span>
+        </span>
+      ),
+    },
+    { titulo: 'Observação', celula: (registro) => registro.notes || '—' },
+  ];
 
   return (
-    <section className="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden">
-      <div className="p-space-md flex flex-col xl:flex-row xl:items-end justify-between gap-space-md border-b border-surface-variant">
-        <div>
-          <span className="font-label-sm text-label-sm text-secondary uppercase tracking-wider font-semibold">{relatorioOrdenha.eyebrow}</span>
-          <h2 className="font-headline-md text-headline-md text-primary font-bold mt-0.5">{relatorioOrdenha.title}</h2>
-          <div className="flex items-center gap-1.5 mt-1 font-body-sm text-body-sm text-on-surface-variant">
-            <Icon name="calendar_month" size={16} />
-            <span>{relatorioOrdenha.periodLabel}:</span>
-            <span className="font-code-tabular font-semibold text-on-surface">{relatorioOrdenha.period}</span>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onExport}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-surface-container-low text-primary hover:bg-surface-container font-label-md text-label-md self-start"
-        >
-          <Icon name="file_download" size={18} />
-          {relatorioOrdenha.export}
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-space-md p-space-md">
-        <div className="p-space-md rounded-xl bg-surface-container-low/60">
-          <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold">{relatorioOrdenha.daysLabel}</span>
-          <div className="flex items-baseline gap-1 mt-1">
-            <span className="font-metric-xl text-metric-xl text-primary font-bold tabular-nums">{dias.length}</span>
-            <span className="font-label-md text-label-md text-on-surface-variant">/ 30</span>
-          </div>
-          <span className={`inline-flex mt-2 px-2 py-0.5 rounded-full font-label-sm text-label-sm font-semibold ${
-            faltam === 0 ? 'bg-secondary-fixed text-on-secondary-fixed-variant' : 'bg-tertiary-fixed text-on-tertiary-fixed-variant'
-          }`}>
-            {faltam === 0 ? relatorioOrdenha.complete : `${faltam} ${relatorioOrdenha.missing}`}
-          </span>
-        </div>
-        <div className="p-space-md rounded-xl bg-secondary-fixed/40">
-          <span className="font-label-sm text-label-sm text-on-secondary-fixed-variant uppercase tracking-wider font-semibold">{relatorioOrdenha.totalLabel}</span>
-          <div className="flex items-baseline gap-1 mt-1">
-            <span className="font-metric-xl text-metric-xl text-primary font-bold tabular-nums">{formatar(total)}</span>
-            <span className="font-label-md text-label-md text-on-surface-variant">L</span>
-          </div>
-        </div>
-        <div className="p-space-md rounded-xl bg-surface-container-low/60">
-          <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold">{relatorioOrdenha.averageLabel}</span>
-          <div className="flex items-baseline gap-1 mt-1">
-            <span className="font-metric-xl text-metric-xl text-primary font-bold tabular-nums">{formatarMedia(media)}</span>
-            <span className="font-label-md text-label-md text-on-surface-variant">L/dia</span>
-          </div>
-        </div>
-        <div className="p-space-md rounded-xl bg-surface-container-low/60">
-          <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold">{relatorioOrdenha.goalLabel}</span>
-          <div className="flex items-baseline gap-1 mt-1">
-            <span className="font-metric-xl text-metric-xl text-primary font-bold tabular-nums">{relatorioOrdenha.goalValue}</span>
-          </div>
-          <ProgressBar value={Math.min(100, Math.round((total / 74400) * 100))} className="mt-2" />
-        </div>
-      </div>
-
-      <div className="px-space-md pb-space-md">
-        <div className="flex items-center gap-space-sm mb-space-sm">
+    <section id="ordenha-por-mes" className="flex scroll-mt-20 flex-col gap-space-sm">
+      <div className="card-surface p-space-md flex flex-col gap-space-md">
+        <div className="flex flex-wrap items-center justify-between gap-space-sm">
           <div>
-            <h3 className="font-headline-sm text-headline-sm text-primary">{relatorioOrdenha.tableTitle}</h3>
-            <span className="font-body-sm text-body-sm text-on-surface-variant">{relatorioOrdenha.tableSubtitle}</span>
+            <h2 className="font-headline-sm text-headline-sm text-primary">Ordenha por mês</h2>
+            <p className="font-body-md text-body-md text-on-surface-variant">Total de litros. Toque em um mês para ver os dias.</p>
           </div>
+          <FilterSelect label="Mês da ordenha" value={mes.mes} onChange={onMes} options={[...meses].reverse().map((item) => ({ value: item.mes, label: item.nome }))} />
         </div>
-        <div className="rounded-xl border border-surface-variant overflow-hidden">
-          <div className="grid grid-cols-[110px_1fr_120px] sm:grid-cols-[130px_1fr_180px_44px] bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm uppercase tracking-wider">
-            <span className="px-space-md py-2.5">{relatorioOrdenha.dateColumn}</span>
-            <span className="px-space-md py-2.5">{relatorioOrdenha.litersColumn}</span>
-            <span className="px-space-md py-2.5 hidden sm:block">{relatorioOrdenha.notesColumn}</span>
-            <span className="px-space-md py-2.5 hidden sm:block" />
-          </div>
-          {dias.map((registro) => (
-            <button
-              key={registro.id}
-              type="button"
-              onClick={() => onEditDay(registro)}
-              className="w-full grid grid-cols-[110px_1fr_120px] sm:grid-cols-[130px_1fr_180px_44px] items-center border-t border-surface-variant/50 hover:bg-surface-container-low/60 text-left"
-            >
-              <span className="px-space-md py-2 font-code-tabular font-semibold text-on-surface">{registro.label}</span>
-              <span className="px-space-md py-2 flex items-center gap-space-sm">
-                <span className="font-code-tabular font-bold text-primary w-16 text-right">{formatar(registro.liters)} L</span>
-                <span className="flex-1 h-2 rounded-full bg-surface-container-high overflow-hidden">
-                  <span className="block h-full rounded-full bg-primary" style={{ width: `${Math.max(6, Math.round((registro.liters / maximo) * 100))}%` }} />
-                </span>
-              </span>
-              <span className="px-space-md py-2 font-body-sm text-body-sm text-on-surface-variant truncate hidden sm:block">
-                {registro.notes}
-                {registro.checks && <span className="block font-label-sm text-label-sm text-secondary">{registro.checks.filter(Boolean).length}/{registro.checks.length} checks confirmados</span>}
-              </span>
-              <span className="px-space-md py-2 text-secondary hidden sm:flex justify-end">
-                <Icon name="edit" size={16} />
-              </span>
-            </button>
-          ))}
-          <div className="grid grid-cols-[110px_1fr_120px] sm:grid-cols-[130px_1fr_180px_44px] items-center bg-primary text-on-primary border-t border-primary">
-            <span className="px-space-md py-3 font-label-sm text-label-sm font-bold uppercase tracking-wider">{relatorioOrdenha.totalRow}</span>
-            <span className="px-space-md py-3 font-code-tabular text-headline-sm font-bold">{formatar(total)} L</span>
-            <span className="px-space-md py-3 font-body-sm text-body-sm text-primary-fixed-dim hidden sm:block">{dias.length} registros</span>
-            <span className="px-space-md py-3 hidden sm:block" />
-          </div>
-        </div>
+        <GraficoOrdenhaMes meses={meses} selecionado={mes.mes} onSelecionar={onMes} />
       </div>
+
+      <div data-testid="fechamento-mes" className="card-surface p-space-md flex flex-col gap-space-md">
+        <div className="flex flex-wrap items-center justify-between gap-space-sm">
+          <div className="flex flex-wrap items-center gap-space-sm">
+            <h3 className="font-headline-sm text-headline-sm text-primary">{mes.nome}</h3>
+            <Badge tone={mes.fechado ? 'success' : 'neutral'}>{mes.fechado ? 'Mês fechado' : 'Em andamento'}</Badge>
+          </div>
+          <button type="button" onClick={() => onExport(mes)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-surface-container-low px-3.5 py-2.5 font-label-md text-label-md text-primary hover:bg-surface-container">
+            <Icon name="picture_as_pdf" size={18} />
+            PDF do mês
+          </button>
+        </div>
+        <dl className="grid grid-cols-2 gap-space-md sm:grid-cols-3">
+          {[
+            { label: mes.fechado ? 'Total do mês' : 'Total até agora', valor: `${litros(mes.total)} L`, largo: true },
+            { label: 'Média por dia', valor: `${litros(mes.media)} L` },
+            { label: 'Dias lançados', valor: `${mes.diasLancados} de ${mes.diasDoMes}` },
+          ].map((item) => (
+            <div key={item.label} className={item.largo ? 'col-span-2 sm:col-span-1' : ''}>
+              <dt className="font-body-sm text-body-sm text-on-surface-variant">{item.label}</dt>
+              <dd className="font-metric-lg text-metric-lg text-primary tabular-nums">{item.valor}</dd>
+            </div>
+          ))}
+        </dl>
+        {mes.faltam.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-tertiary-fixed p-space-sm font-body-md text-body-md text-on-tertiary-fixed">
+            {mes.faltam.length > MAXIMO_FALTAS
+              ? `${mes.faltam.length} dias ficaram sem ordenha lançada.`
+              : (
+                <>
+                  <span>Sem ordenha lançada, toque para lançar:</span>
+                  {mes.faltam.map((dia) => {
+                    const numero = String(dia).padStart(2, '0');
+                    return (
+                      <button key={dia} type="button" aria-label={`Lançar o dia ${numero}`} onClick={() => onLancarDia(`${mes.mes}-${numero}`)} className="min-h-11 min-w-11 rounded-lg border border-on-tertiary-fixed px-2 font-semibold">
+                        {numero}
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+          </div>
+        )}
+      </div>
+
+      <DataTable
+        key={mes.mes}
+        itens={[...mes.dias].reverse()}
+        chave={(registro) => registro.id}
+        colunas={colunas}
+        acoes={(registro) => [{ label: 'Corrigir', icon: 'edit', onClick: () => onEditDay(registro) }]}
+        vazio="Nenhuma ordenha lançada neste mês."
+        nome={['dia', 'dias']}
+      />
     </section>
   );
 };

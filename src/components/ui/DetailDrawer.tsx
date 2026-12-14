@@ -33,19 +33,19 @@ export const DetailDrawer = ({ open, title, subtitle, icon = 'badge', sections, 
       />
     )}
     <aside
-      className={`fixed right-0 top-16 bottom-0 w-full max-w-md bg-surface-container-lowest shadow-2xl z-50 flex flex-col transform transition-transform duration-300 ease-in-out ${
-        open ? 'translate-x-0' : 'translate-x-full'
+      className={`fixed right-0 top-16 bottom-0 w-full max-w-md bg-surface-container-lowest shadow-2xl z-[60] flex flex-col transform transition-[transform,visibility] duration-300 ease-in-out ${
+        open ? 'translate-x-0' : 'invisible translate-x-full'
       }`}
       aria-hidden={!open}
     >
       <div className="p-space-md bg-primary text-on-primary flex items-center justify-between gap-space-sm">
         <div className="flex items-center gap-space-sm">
           <span className="w-10 h-10 rounded-lg bg-surface-container-lowest/15 flex items-center justify-center">
-            <Icon name={icon} size={24} className="text-secondary-fixed" />
+            <Icon name={icon} size={24} className="text-on-primary" />
           </span>
           <span className="flex flex-col">
             <span className="font-headline-sm text-headline-sm font-bold">{title}</span>
-            {subtitle && <span className="font-body-sm text-body-sm text-primary-fixed-dim">{subtitle}</span>}
+            {subtitle && <span className="font-body-sm text-body-sm text-on-primary">{subtitle}</span>}
           </span>
         </div>
         <button type="button" onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-surface-container-lowest/15" aria-label="Fechar">
@@ -72,9 +72,9 @@ export const DetailDrawer = ({ open, title, subtitle, icon = 'badge', sections, 
         ))}
       </div>
 
-      <div className="p-space-md pb-safe bg-surface-container-low flex items-center gap-space-sm">
+      <div className="p-space-md pb-[max(1rem,env(safe-area-inset-bottom))] bg-surface-container-low flex items-center gap-space-sm">
         {footer ?? (
-          <button type="button" onClick={onClose} className="w-full py-3 min-h-11 rounded-lg bg-primary text-on-primary hover:bg-primary-container font-label-md text-label-md">
+          <button type="button" onClick={onClose} className="w-full py-3 min-h-11 rounded-lg bg-primary text-on-primary hover:bg-primary/90 font-label-md text-label-md">
             Fechar
           </button>
         )}

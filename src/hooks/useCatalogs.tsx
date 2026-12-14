@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { cadastroVacaDrawer } from '../data/mockData';
+import { EVENTO_DADOS, gravar } from '../utils/armazenamento';
 
 const STORAGE_KEY = 'boinamao-catalogs';
 
@@ -20,7 +21,7 @@ const DEFAULT_CATALOGS: CatalogsState = {
   pastures: [...cadastroVacaDrawer.pastures],
 };
 
-const normalizar = (valor: string): string => valor.trim().replace(/\s+/g, ' ');
+const normalizar = (valor: string): string => valor.trim().replace(/\s+/g, ' ').replace(/ — /g, ' - ');
 
 const carregarCatalogos = (): CatalogsState => {
   try {
@@ -54,8 +55,21 @@ export const CatalogsProvider = ({ children }: CatalogsProviderProps) => {
   const [catalogs, setCatalogs] = useState<CatalogsState>(carregarCatalogos);
 
   useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(catalogs));
+    gravar(STORAGE_KEY, catalogs);
   }, [catalogs]);
+
+  // O que chega de outro aparelho da fazenda também vale aqui.
+  useEffect(() => {
+    const aoGravar = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== STORAGE_KEY) return;
+      setCatalogs((atual) => {
+        const gravado = carregarCatalogos();
+        return JSON.stringify(gravado) === JSON.stringify(atual) ? atual : gravado;
+      });
+    };
+    window.addEventListener(EVENTO_DADOS, aoGravar);
+    return () => window.removeEventListener(EVENTO_DADOS, aoGravar);
+  }, []);
 
   const addBreed = useCallback((value: string) => {
     const resultado = adicionar(catalogs.breeds, value);

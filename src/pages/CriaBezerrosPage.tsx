@@ -1,277 +1,194 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CriaHeader } from '../components/cria/CriaHeader';
-import { CriaKpis } from '../components/cria/CriaKpis';
-import { CriaBanner } from '../components/cria/CriaBanner';
-import { CriaFilters } from '../components/cria/CriaFilters';
-import { CriaTable } from '../components/cria/CriaTable';
+import { useCallback, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { AnimalDrawer } from '../components/animais/AnimalDrawer';
+import { fichaCria, textoGanho } from '../components/cria/fichaCria';
 import { RegistroDrawer, type RegistroPayload } from '../components/cria/RegistroDrawer';
-import { DetailDrawer, type DetailSection } from '../components/ui/DetailDrawer';
-import { useQuickDrawer } from '../hooks/useQuickDrawer';
-import { useTableFilters } from '../hooks/useTableFilters';
-import { usePagination } from '../hooks/usePagination';
-import { useAppFilters } from '../hooks/useAppFilters';
-import { usePersistentState } from '../hooks/usePersistentState';
+import { Badge } from '../components/ui/Badge';
+import { DataTable, Dupla, type AcaoLinha, type Coluna } from '../components/ui/DataTable';
+import { DetailDrawer } from '../components/ui/DetailDrawer';
+import { FilterBar, FilterSelect } from '../components/ui/FilterBar';
+import { KpiCards } from '../components/ui/KpiCards';
+import { PageHeader } from '../components/ui/PageHeader';
+import type { CriaRecord, LeiteRecord } from '../data/mockData';
+import { useAcaoUrl } from '../hooks/useAcaoUrl';
 import { useAppToast } from '../hooks/useAppToast';
+import { useDadosFazenda } from '../hooks/useDadosFazenda';
+import { useManejoCria } from '../hooks/useManejoCria';
 import { useRegistroOffline } from '../hooks/useOfflineSync';
-import {
-  criaRecords, toastMessages, type CriaKpi, type CriaRecord,
-} from '../data/mockData';
-import { printReportPdf, recordsToReport } from '../utils/reports';
+import { CHAVES, gravar } from '../utils/armazenamento';
+import { safraDe } from '../utils/datas';
+import { indicadoresCria } from '../utils/indicadores';
+import { dataBr, formatar, numeroBr } from '../utils/numeros';
+import { normalizarBrinco } from '../utils/pesagem';
+import { comBrinco, conferirBrincoNovo, conferirMae, localizarAnimal, textoPesoCria, type CriaVista } from '../utils/rebanho';
+import { printReportPdf } from '../utils/reports';
 
-export interface CriaBezerrosPageProps {
-  readonly preview?: boolean;
-}
+const ABAS: readonly { readonly id: string; readonly label: string; readonly icon: string; readonly inclui: (cria: CriaVista) => boolean }[] = [
+  { id: 'todos', label: 'Todas', icon: 'list_alt', inclui: () => true },
+  { id: 'mae', label: 'Com a mãe', icon: 'pets', inclui: (cria) => cria.situacao === 'mamando' || cria.situacao === 'fila' },
+  { id: 'desmamada', label: 'Desmamadas', icon: 'task_alt', inclui: (cria) => cria.situacao === 'desmamada' },
+  { id: 'saidas', label: 'Baixas e vendas', icon: 'logout', inclui: (cria) => cria.situacao === 'baixa' || cria.situacao === 'vendida' },
+];
+
+const COLUNAS: readonly Coluna<CriaVista>[] = [
+  { titulo: 'Cria', celula: (cria) => <Dupla forte cima={`${cria.calfTag} • ${cria.sex === 'F' ? 'Fêmea' : 'Macho'}`} baixo={`Mãe ${cria.motherTag} • ${cria.motherBreed}`} /> },
+  { titulo: 'Nascimento', celula: (cria) => <Dupla cima={dataBr(cria.birth)} baixo={cria.idade} /> },
+  { titulo: 'Peso', celula: (cria) => <Dupla cima={textoPesoCria(cria)} baixo={cria.gmd === null ? (cria.weightDate === cria.birth ? 'Peso ao nascer' : '') : textoGanho(cria.gmd)} /> },
+  { titulo: 'Pasto', celula: (cria) => <Dupla cima={cria.local} baixo={cria.local === cria.destination ? '' : `Depois: ${cria.destination}`} /> },
+  { titulo: 'Situação', celula: (cria) => <Badge tone={cria.tom}>{cria.status}</Badge> },
+];
 
 export const CriaBezerrosPage = () => {
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { open, kind, openDrawer, closeDrawer } = useQuickDrawer();
   const { showToast } = useAppToast();
   const registrar = useRegistroOffline();
-  const { harvest, setHarvest, matchesHarvest } = useAppFilters();
-  const [activeTab, setActiveTab] = useState('todos');
-  const [items, setItems] = usePersistentState<readonly CriaRecord[]>('boinamao-cria-registros', criaRecords);
-  const [detalhe, setDetalhe] = useState<CriaRecord | null>(null);
+  const dados = useDadosFazenda();
+  const { setCrias, pesar, desfazerDesmama } = useManejoCria();
+  const { crias } = dados;
+  const [formulario, setFormulario] = useState(false);
+  const [aba, setAba] = useState('todos');
+  const [query, setQuery] = useState('');
+  const [safra, setSafra] = useState('todas');
+  const [sexo, setSexo] = useState('todos');
+  const [detalheId, setDetalheId] = useState<string | null>(null);
+  const [corrigir, setCorrigir] = useState<string | null>(null);
+  const detalhe = crias.find((item) => item.id === detalheId);
 
-  useEffect(() => {
-    const acao = searchParams.get('acao');
-    if (acao === 'parto' || acao === 'baixa') openDrawer(acao);
-    const aba = searchParams.get('aba');
-    if (aba === 'desmama') setActiveTab('desmama');
-    if (aba === 'baixas') setActiveTab('baixas');
-  }, [searchParams, openDrawer]);
-
-  const predicate = useCallback((record: CriaRecord, query: string, status: string, sex: string, pasture: string) => {
-    const term = query.trim().toLowerCase();
-    const matchesQuery = !term || [record.motherTag, record.motherBreed, record.calfTag, record.destination]
-      .some((value) => value.toLowerCase().includes(term));
-    const matchesTab = activeTab === 'todos'
-      || (activeTab === 'desmama' && record.filters.includes('desmama'))
-      || (activeTab === 'baixas' && record.filters.includes('baixa'));
-    return matchesQuery && matchesTab && matchesHarvest(record.filters)
-      && (status === 'todos' || record.filters.includes(status))
-      && (sex === 'todos' || record.filters.includes(sex))
-      && (pasture === 'todos' || record.filters.includes(pasture));
-  }, [activeTab, matchesHarvest]);
-
-  const { query, setQuery, status, setStatus, sex, setSex, pasture, setPasture, filteredItems } = useTableFilters({
-    items,
-    predicate,
+  useAcaoUrl((parametros) => {
+    if (parametros.get('acao') === 'parto') setFormulario(true);
   });
 
-  const tabCounts = useMemo(() => ({
-    todos: items.length,
-    desmama: items.filter((item) => item.filters.includes('desmama')).length,
-    baixas: items.filter((item) => item.filters.includes('baixa') || item.filters.includes('baixas')).length,
-  }), [items]);
+  const safras = useMemo(() => [...new Set(crias.map((item) => safraDe(item.birth)))].sort().reverse(), [crias]);
 
-  const contagens = useMemo(() => {
-    const base = {
-      desmama: criaRecords.filter((record) => record.filters.includes('desmama')).length,
-      baixas: criaRecords.filter((record) => record.filters.includes('baixa') || record.filters.includes('baixas')).length,
-      machos: criaRecords.filter((record) => record.filters.includes('macho')).length,
-      femeas: criaRecords.filter((record) => record.filters.includes('femea')).length,
-    };
-    const addDesmama = tabCounts.desmama - base.desmama;
-    const addBaixas = tabCounts.baixas - base.baixas;
-    const addMachos = items.filter((item) => item.filters.includes('macho')).length - base.machos;
-    const addFemeas = items.filter((item) => item.filters.includes('femea')).length - base.femeas;
-    const addTotal = items.length - criaRecords.length;
-    return {
-      kpis: {
-        nascidos: String(362 + addTotal),
-        desmama: String(18 + addDesmama),
-      } as Record<string, string>,
-      statusChips: [
-        `Todos (${482 + addTotal})`,
-        `Ativos no Pasto (${468 + addTotal - addBaixas})`,
-        `Baixas / Óbitos (${14 + addBaixas})`,
-        `Desmamados (${120 + addDesmama})`,
-      ],
-      sexChips: ['Todos', `Machos (${248 + addMachos})`, `Fêmeas (${234 + addFemeas})`],
-    };
-  }, [items, tabCounts.desmama, tabCounts.baixas]);
+  const filtradas = useMemo(() => {
+    const termo = query.trim().toLowerCase();
+    const inclui = ABAS.find((item) => item.id === aba)?.inclui ?? (() => true);
+    return crias.filter((cria) => inclui(cria)
+      && (safra === 'todas' || safraDe(cria.birth) === safra)
+      && (sexo === 'todos' || cria.sex === sexo)
+      && (!termo || [cria.calfTag, cria.motherTag, cria.motherBreed, cria.local, cria.destination].some((texto) => texto.toLowerCase().includes(termo))));
+  }, [aba, crias, query, safra, sexo]);
 
-  const totalPaginas = Math.max(1, Math.ceil(filteredItems.length / 5));
-  const { page, goTo } = usePagination(totalPaginas);
-  const paginaAtual = Math.min(page, totalPaginas);
-  const registrosDaPagina = filteredItems.slice((paginaAtual - 1) * 5, paginaAtual * 5);
-
-  const handleRowAction = (record: CriaRecord, action: string) => {
-    switch (action) {
-      case 'weigh': {
-        const weight = window.prompt(`${toastMessages.weighPrompt} ${record.calfTag} (kg):`, toastMessages.weighDefault);
-        if (weight && Number.isFinite(Number(weight))) {
-          setItems((current) => current.map((item) => item.id === record.id
-            ? { ...item, weight: `${weight} kg`, weightNote: 'Pesagem registrada agora' }
-            : item));
-          const pendente = registrar({
-            modulo: 'Cria & Bezerros',
-            titulo: 'Pesagem de cria no curral',
-            detalhe: `${record.calfTag} • ${weight} kg`,
-            icone: 'scale',
-            payload: { tag: record.calfTag, weight },
-          });
-          showToast(toastMessages.weighTitle, `${record.calfTag} ${toastMessages.weighSuffix} ${weight} kg.${pendente ? ' Pendente de sincronização.' : ''}`, 'scale');
-        }
-        break;
-      }
-      case 'schedule':
-        navigate(`/desmama?acao=agendar&brinco=${encodeURIComponent(record.calfTag)}`);
-        break;
-      case 'laudo':
-        setDetalhe(record);
-        break;
-      default:
-        setDetalhe(record);
-    }
-  };
-
-  const exportarRelatorio = useCallback(() => {
-    const report = recordsToReport(filteredItems);
+  const exportar = useCallback(() => {
     printReportPdf({
-      title: 'Relatório de Cria & Bezerros',
-      eyebrow: 'CRIA • NASCIMENTOS E BAIXAS • SAFRA 2025/2026',
-      subtitle: `${filteredItems.length} animais no filtro atual`,
-      lines: [`${items.length} registros no módulo`, `Safra: ${harvest}`, `Aba: ${activeTab}`],
-      columns: report.columns,
-      rows: report.rows,
-      filename: 'relatorio-cria-bezerros',
+      title: 'Relatório das Crias',
+      subtitle: `${filtradas.length} de ${crias.length} crias`,
+      columns: ['Cria', 'Sexo', 'Mãe', 'Nascimento', 'Idade', 'Peso', 'Pasto', 'Situação'],
+      rows: filtradas.map((cria) => [
+        cria.calfTag, cria.sex, `${cria.motherTag} ${cria.motherBreed}`, dataBr(cria.birth), cria.idade, textoPesoCria(cria), cria.local, cria.status,
+      ]),
     });
-    showToast(toastMessages.exportTitle, 'Relatório de cria enviado para impressão/PDF.', 'picture_as_pdf');
-  }, [activeTab, filteredItems, harvest, items.length, showToast]);
+  }, [crias.length, filtradas]);
 
-  const handleSaveRegistro = useCallback((payload: RegistroPayload) => {
-    const isBaixa = payload.kind === 'baixa';
+  const salvarParto = useCallback((payload: RegistroPayload) => {
+    if (conferirMae(dados, payload.mother, payload.calf, payload.date).erro) return;
+    const peso = numeroBr(payload.weight);
+    const mae = dados.todasVacas.find((item) => normalizarBrinco(item.tag) === normalizarBrinco(payload.mother));
+    const maeConhecida = localizarAnimal(dados, payload.mother);
     const registro: CriaRecord = {
-      id: payload.calf || `novo-${Date.now()}`,
-      motherTag: payload.mother,
-      motherBreed: 'Rebanho geral',
-      calfTag: payload.calf || 'Sem identificação',
-      sex: payload.sex.toUpperCase().startsWith('F') ? 'F' : 'M',
+      id: `novo-${Date.now()}`,
+      motherTag: comBrinco(payload.mother),
+      motherBreed: mae?.breed ?? (maeConhecida && maeConhecida.origem !== 'cria' && maeConhecida.origem !== 'saida' && maeConhecida.raca || 'Raça não informada'),
+      calfTag: comBrinco(payload.calf),
+      sex: payload.sex === 'F' ? 'F' : 'M',
       birth: payload.date,
-      birthNote: payload.birthType,
-      weight: `${payload.weight} kg`,
-      weightNote: payload.notes || 'Peso informado no cadastro',
-      weaning: 'A definir',
-      weaningNote: 'Pendente de manejo',
+      birthType: payload.birthType,
+      birthWeight: peso,
+      weight: peso,
+      weightDate: payload.date,
+      baseWeight: null,
+      baseDate: null,
       destination: payload.destination,
-      destinationNote: 'Identificação informada no cadastro',
-      status: isBaixa ? 'Baixa registrada' : 'Parto registrado',
-      statusNote: payload.notes,
-      statusTone: isBaixa ? 'error' : 'success',
       protocol: payload.protocol,
-      actions: [
-        { label: 'Ficha', icon: 'badge', kind: 'sheet' },
-        { label: 'Pesar', icon: 'scale', kind: 'weigh' },
-      ],
-      filters: ['todos', isBaixa ? 'baixa' : 'parto', payload.sex.toUpperCase().startsWith('F') ? 'femea' : 'macho', payload.destination, harvest],
+      ...(payload.notes.trim() ? { note: payload.notes.trim() } : {}),
     };
-    setItems((current) => [registro, ...current]);
-    closeDrawer();
-    const pendente = registrar({
-      modulo: 'Cria & Bezerros',
-      titulo: isBaixa ? 'Baixa registrada no curral' : 'Parto registrado no curral',
-      detalhe: `${registro.calfTag} • ${registro.motherTag} • ${registro.weight}`,
-      icone: isBaixa ? 'report' : 'verified',
+    setCrias((current) => [registro, ...current]);
+    // Vaca leiteira que pariu volta para a lactação, contando a partir do parto.
+    const abreLactacao = mae !== undefined && mae.situacao !== 'lactacao';
+    if (abreLactacao) {
+      gravar(CHAVES.leite, dados.todasVacas.map((item): LeiteRecord => item.id === mae.id
+        ? { ...item, situacao: 'lactacao', lactacaoDesde: payload.date }
+        : item));
+    }
+    setFormulario(false);
+    setAba('todos');
+    setQuery('');
+    registrar({
+      modulo: 'Cria',
+      titulo: 'Parto registrado',
+      detalhe: `${registro.calfTag} • mãe ${registro.motherTag} • ${formatar(peso, 1)} kg`,
+      icone: 'child_care',
       payload,
     });
-    showToast(
-      toastMessages.savedTitle,
-      `${registro.calfTag} • ${registro.motherTag} • ${registro.weight} salvos no módulo Cria.${pendente ? ' Pendente de sincronização.' : ''}`,
-      isBaixa ? 'report' : 'verified',
-    );
-  }, [closeDrawer, harvest, registrar, showToast]);
+    showToast('Parto salvo', `${registro.calfTag}, mãe ${registro.motherTag}. ${abreLactacao ? 'A vaca passou para "Em lactação". ' : ''}Salvo neste aparelho.`, 'child_care');
+  }, [dados, registrar, setCrias, showToast]);
 
-  const detalheSections = useMemo<readonly DetailSection[]>(() => detalhe ? [
-    {
-      title: 'Identificação',
-      rows: [
-        { label: 'Cria', value: detalhe.calfTag, icon: 'badge' },
-        { label: 'Matriz', value: `${detalhe.motherTag} · ${detalhe.motherBreed}`, icon: 'pets' },
-        { label: 'Sexo', value: detalhe.sex === 'F' ? 'Fêmea' : 'Macho', icon: 'wc' },
-      ],
-    },
-    {
-      title: 'Zootecnia',
-      rows: [
-        { label: 'Nascimento', value: `${detalhe.birth} · ${detalhe.birthNote}`, icon: 'calendar_month' },
-        { label: 'Peso', value: `${detalhe.weight} · ${detalhe.weightNote}`, icon: 'scale' },
-        { label: 'Desmama', value: `${detalhe.weaning} · ${detalhe.weaningNote}`, icon: 'event' },
-        { label: 'Destino', value: `${detalhe.destination} · ${detalhe.destinationNote}`, icon: 'fence' },
-      ],
-    },
-    {
-      title: 'Situação',
-      rows: [
-        { label: 'Status', value: detalhe.status, icon: 'verified' },
-        { label: 'Observação', value: detalhe.statusNote ?? detalhe.calfFlag ?? '—', icon: 'notes' },
-        { label: 'Safra', value: harvest, icon: 'calendar_month' },
-        ...(detalhe.protocol ? [{ label: 'Protocolo', value: `${detalhe.protocol.filter(Boolean).length}/${detalhe.protocol.length} itens confirmados`, icon: 'fact_check' }] : []),
-      ],
-    },
-  ] : [], [detalhe, harvest]);
+  const acoes = (cria: CriaVista): readonly AcaoLinha[] => [
+    ...(cria.situacao === 'mamando' || cria.situacao === 'fila' ? [{ label: 'Pesar', icon: 'scale', onClick: () => pesar(cria) }] : []),
+    ...(cria.situacao === 'fila' ? [{ label: 'Ver na desmama', icon: 'alarm', onClick: () => navigate(`/alertas-desmama?brinco=${encodeURIComponent(cria.calfTag)}`) }] : []),
+    { label: 'Ficha', icon: 'badge', onClick: () => setDetalheId(cria.id) },
+    { label: 'Corrigir', icon: 'edit', onClick: () => setCorrigir(cria.calfTag) },
+  ];
 
   return (
-    <div className="flex flex-col w-full gap-space-lg">
-      <CriaHeader
-        onAction={(action) => {
-          if (action === 'parto' || action === 'baixa') openDrawer(action);
-          if (action === 'export') exportarRelatorio();
-        }}
+    <div className="flex w-full flex-col gap-space-md">
+      <PageHeader
+        titulo="Crias"
+        descricao="Partos e crias, do nascimento até a desmama."
+        acoes={[
+          { label: 'Registrar parto', icon: 'add_circle', onClick: () => setFormulario(true) },
+          { label: 'Registrar baixa', icon: 'report', onClick: () => navigate('/mortalidade-saude?acao=baixa') },
+          { label: 'Exportar PDF', icon: 'picture_as_pdf', onClick: exportar },
+        ]}
       />
-      <CriaKpis
-        valueOverrides={contagens.kpis}
-        onSelect={(kpi: CriaKpi) => showToast(kpi.label, `${contagens.kpis[kpi.id] ?? kpi.value} — ${kpi.context} · ${kpi.details.join(' · ')}`, kpi.icon)}
-      />
-      <CriaBanner
-        onViewLitter={() => setActiveTab('desmama')}
-        onOpenCurral={() => openDrawer('parto')}
-      />
-      <CriaFilters
+      <KpiCards kpis={indicadoresCria(crias)} />
+      <FilterBar
+        tabs={ABAS.map((item) => ({ ...item, badge: String(crias.filter(item.inclui).length) }))}
+        active={aba}
+        onChange={setAba}
         query={query}
         onQuery={setQuery}
-        pasture={pasture}
-        onPasture={setPasture}
-        status={status}
-        onStatus={setStatus}
-        sex={sex}
-        onSex={setSex}
-        visibleCount={filteredItems.length}
-        statusChips={contagens.statusChips}
-        sexChips={contagens.sexChips}
-        harvest={harvest}
-        onHarvest={(value) => {
-          setHarvest(value);
-          showToast('Safra selecionada', `Contexto alterado para ${value}. Novos registros usarão esta safra.`, 'calendar_month');
-        }}
-      />
-      <CriaTable
-        activeTab={activeTab}
-        onTab={setActiveTab}
-        records={registrosDaPagina}
-        onAction={handleRowAction}
-        page={paginaAtual}
-        totalPages={totalPaginas}
-        totalCount={filteredItems.length}
-        tabCounts={tabCounts}
-        onPage={goTo}
-      />
+        placeholder="Buscar brinco da cria, da mãe, raça ou pasto"
+      >
+        <FilterSelect
+          label="Safra"
+          value={safra}
+          onChange={setSafra}
+          options={[{ value: 'todas', label: 'Todas as safras' }, ...safras.map((item) => ({ value: item, label: `Safra ${item}` }))]}
+        />
+        <FilterSelect
+          label="Sexo"
+          value={sexo}
+          onChange={setSexo}
+          options={[{ value: 'todos', label: 'Machos e fêmeas' }, { value: 'M', label: 'Só machos' }, { value: 'F', label: 'Só fêmeas' }]}
+        />
+      </FilterBar>
+      <DataTable itens={filtradas} chave={(cria) => cria.id} colunas={COLUNAS} acoes={acoes} vazio="Nenhuma cria neste filtro." nome={['cria', 'crias']} />
+
       <RegistroDrawer
-        open={open}
-        kind={kind}
-        onClose={closeDrawer}
-        onSave={handleSaveRegistro}
+        open={formulario}
+        conferirCria={(brinco) => conferirBrincoNovo(dados, brinco)}
+        conferirMae={(mae, cria, nascimento) => conferirMae(dados, mae, cria, nascimento)}
+        onClose={() => setFormulario(false)}
+        onSave={salvarParto}
       />
       <DetailDrawer
         open={Boolean(detalhe)}
-        title={detalhe ? `Ficha ${detalhe.calfTag}` : 'Ficha do Animal'}
-        subtitle={detalhe?.motherBreed}
-        icon={detalhe?.highlight === 'death' ? 'medical_services' : 'badge'}
-        sections={detalheSections}
-        onClose={() => setDetalhe(null)}
+        title={detalhe ? `Cria ${detalhe.calfTag}` : 'Cria'}
+        subtitle={detalhe?.status}
+        sections={detalhe ? fichaCria(detalhe) : []}
+        footer={detalhe?.situacao === 'desmamada' ? (
+          <button
+            type="button"
+            onClick={() => { desfazerDesmama(detalhe); setDetalheId(null); }}
+            className="min-h-11 w-full rounded-lg bg-surface-container-lowest py-2.5 font-label-md text-label-md text-primary hover:bg-surface-container"
+          >
+            Desfazer desmama
+          </button>
+        ) : undefined}
+        onClose={() => setDetalheId(null)}
       />
+      <AnimalDrawer dados={dados} alvo={corrigir} onClose={() => setCorrigir(null)} />
     </div>
   );
 };

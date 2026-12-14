@@ -54,6 +54,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --primary: 165 208 185;
     --on-primary: 0 33 20;
     --primary-container: 39 78 61;

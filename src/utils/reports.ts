@@ -17,26 +17,6 @@ const escapeHtml = (value: string): string => value
 
 const escapeCsv = (value: string): string => `"${value.replace(/"/g, '""')}"`;
 
-const flattenValue = (value: unknown): string => {
-  if (value === null || value === undefined) return '';
-  if (Array.isArray(value)) return value.map(flattenValue).join(', ');
-  if (typeof value === 'object') return Object.values(value as Record<string, unknown>).map(flattenValue).join(' ');
-  return String(value);
-};
-
-export const recordsToReport = (
-  records: readonly unknown[],
-  columns?: readonly string[],
-): { readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] } => {
-  const safeColumns = columns ?? (records.length > 0
-    ? Object.keys(records[0] as Record<string, unknown>)
-    : []);
-  return {
-    columns: safeColumns,
-    rows: records.map((record) => safeColumns.map((column) => flattenValue((record as Record<string, unknown>)[column]))),
-  };
-};
-
 const tableHtml = (config: ReportConfig): string => {
   if (!config.columns || !config.rows || config.rows.length === 0) return '';
   return `
@@ -79,14 +59,14 @@ const buildHtml = (config: ReportConfig): string => `<!doctype html>
     <div class="eyebrow">${escapeHtml(config.eyebrow ?? 'SISTEMA BOI NA MÃO • RELATÓRIO')}</div>
     <h1>${escapeHtml(config.title)}</h1>
     <div class="subtitle">${escapeHtml(config.subtitle ?? 'Relatório gerado pelo sistema de manejo')}</div>
-    <div class="meta">Gerado em ${new Date().toLocaleString('pt-BR')} • Safra 2025/2026</div>
+    <div class="meta">Gerado em ${new Date().toLocaleString('pt-BR')}</div>
   </header>
   ${config.lines && config.lines.length > 0
     ? `<div class="summary">${config.lines.map((line) => `<span>${escapeHtml(line)}</span>`).join('')}</div>`
     : ''}
   ${config.columns && config.rows && config.rows.length > 0 ? tableHtml(config) : '<div class="no-table">Relatório sem linhas detalhadas.</div>'}
   <footer>
-    <span>Boi na Mão — Central de Manejo & Desmama</span>
+    <span>Boi na Mão</span>
     <span>Documento gerado eletronicamente</span>
   </footer>
   <script>window.addEventListener('load', function(){ setTimeout(function(){ window.focus(); window.print(); }, 250); });<\/script>

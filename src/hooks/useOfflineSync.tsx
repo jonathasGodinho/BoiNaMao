@@ -1,8 +1,14 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { EVENTO_DADOS, gravar, ler } from '../utils/armazenamento';
+import { CHAVE_HISTORICO, contarPendentes, ehChaveDaNuvem, sincronizar, textoDoErro } from '../utils/nuvem';
+import { plural } from '../utils/numeros';
+import { useAuth } from './useAuth';
 
-const OFFLINE_KEY = 'boinamao-offline';
-const QUEUE_KEY = 'boinamao-offline-fila';
-const LAST_SYNC_KEY = 'boinamao-last-sync';
+const ULTIMO_ENVIO = 'boinamao-last-sync';
+const MAXIMO_HISTORICO = 30;
+/** Espera a pessoa terminar de lançar antes de enviar. */
+const ESPERA = 1500;
+const INTERVALO = 60000;
 
 export interface RegistroOfflineInput {
   readonly modulo: string;
@@ -12,85 +18,116 @@ export interface RegistroOfflineInput {
   readonly payload?: unknown;
 }
 
-export interface RegistroOfflinePendente extends RegistroOfflineInput {
+export interface LancamentoFeito extends RegistroOfflineInput {
   readonly id: string;
   readonly criadoEm: string;
 }
 
 export interface OfflineSyncContextValue {
-  readonly offline: boolean;
-  readonly pending: readonly RegistroOfflinePendente[];
-  readonly lastSyncAt: string | null;
-  readonly toggleOffline: () => void;
-  readonly enqueue: (input: RegistroOfflineInput) => RegistroOfflinePendente | null;
-  readonly syncPending: () => number;
+  /** Sem conta, os dados ficam só neste aparelho. */
+  readonly comConta: boolean;
+  readonly semInternet: boolean;
+  readonly enviando: boolean;
+  /** Registros deste aparelho que ainda não chegaram ao banco. */
+  readonly pendentes: number;
+  readonly erro: string;
+  readonly ultimoEnvio: string | null;
+  readonly historico: readonly LancamentoFeito[];
+  readonly enqueue: (input: RegistroOfflineInput) => void;
+  readonly enviarAgora: () => Promise<void>;
 }
 
-const carregarOffline = (): boolean => window.localStorage.getItem(OFFLINE_KEY) === 'true';
-
-const carregarFila = (): readonly RegistroOfflinePendente[] => {
-  try {
-    const bruto = window.localStorage.getItem(QUEUE_KEY);
-    if (!bruto) return [];
-    const itens = JSON.parse(bruto) as readonly RegistroOfflinePendente[];
-    if (!Array.isArray(itens)) return [];
-    return itens.filter((item) => item && typeof item.id === 'string' && typeof item.titulo === 'string');
-  } catch {
-    return [];
-  }
+const carregarHistorico = (): readonly LancamentoFeito[] => {
+  const itens = ler<unknown>(CHAVE_HISTORICO, []);
+  return Array.isArray(itens) ? itens.filter((item) => item && typeof item.id === 'string' && typeof item.titulo === 'string').slice(0, MAXIMO_HISTORICO) : [];
 };
-
-const carregarUltimaSincronizacao = (): string | null => window.localStorage.getItem(LAST_SYNC_KEY);
-
-const novoId = (): string => `offline-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 const OfflineSyncContext = createContext<OfflineSyncContextValue | null>(null);
 
-export interface OfflineSyncProviderProps {
-  readonly children: ReactNode;
-}
+export const OfflineSyncProvider = ({ children }: { readonly children: ReactNode }) => {
+  const { conta } = useAuth();
+  const fazenda = conta?.fazenda ?? null;
+  const [semInternet, setSemInternet] = useState<boolean>(() => !navigator.onLine);
+  const [historico, setHistorico] = useState<readonly LancamentoFeito[]>(carregarHistorico);
+  const [ultimoEnvio, setUltimoEnvio] = useState<string | null>(() => window.localStorage.getItem(ULTIMO_ENVIO));
+  const [pendentes, setPendentes] = useState(contarPendentes);
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState('');
+  const emCurso = useRef(false);
 
-export const OfflineSyncProvider = ({ children }: OfflineSyncProviderProps) => {
-  const [offline, setOffline] = useState<boolean>(carregarOffline);
-  const [pending, setPending] = useState<readonly RegistroOfflinePendente[]>(carregarFila);
-  const [lastSyncAt, setLastSyncAt] = useState<string | null>(carregarUltimaSincronizacao);
+  const enviarAgora = useCallback(async () => {
+    if (!fazenda || emCurso.current || !navigator.onLine) return;
+    emCurso.current = true;
+    setEnviando(true);
+    try {
+      await sincronizar(fazenda);
+      const agora = new Date().toISOString();
+      window.localStorage.setItem(ULTIMO_ENVIO, agora);
+      setUltimoEnvio(agora);
+      setErro('');
+    } catch (falha) {
+      setErro(textoDoErro(falha));
+    } finally {
+      emCurso.current = false;
+      setEnviando(false);
+      setPendentes(contarPendentes());
+    }
+  }, [fazenda]);
 
   useEffect(() => {
-    window.localStorage.setItem(OFFLINE_KEY, String(offline));
-  }, [offline]);
+    const atualizar = () => setSemInternet(!navigator.onLine);
+    window.addEventListener('online', atualizar);
+    window.addEventListener('offline', atualizar);
+    return () => {
+      window.removeEventListener('online', atualizar);
+      window.removeEventListener('offline', atualizar);
+    };
+  }, []);
 
+  // Envia depois de cada lançamento, quando o sinal volta, quando a pessoa volta para a tela e de minuto em minuto.
   useEffect(() => {
-    window.localStorage.setItem(QUEUE_KEY, JSON.stringify(pending));
-  }, [pending]);
-
-  useEffect(() => {
-    if (lastSyncAt) window.localStorage.setItem(LAST_SYNC_KEY, lastSyncAt);
-  }, [lastSyncAt]);
-
-  const toggleOffline = useCallback(() => setOffline((current) => !current), []);
+    if (!fazenda) return undefined;
+    let espera = 0;
+    const jaJa = (prazo = ESPERA) => {
+      window.clearTimeout(espera);
+      espera = window.setTimeout(() => {
+        if (emCurso.current) jaJa();
+        else void enviarAgora();
+      }, prazo);
+    };
+    const aoGravar = (event: Event) => {
+      if (!ehChaveDaNuvem((event as CustomEvent<string>).detail)) return;
+      const total = contarPendentes();
+      setPendentes(total);
+      if (total > 0) jaJa();
+    };
+    const aoVoltar = () => { if (document.visibilityState === 'visible') jaJa(0); };
+    const aoConectar = () => jaJa(0);
+    jaJa(0);
+    const relogio = window.setInterval(aoVoltar, INTERVALO);
+    window.addEventListener(EVENTO_DADOS, aoGravar);
+    window.addEventListener('online', aoConectar);
+    document.addEventListener('visibilitychange', aoVoltar);
+    return () => {
+      window.clearTimeout(espera);
+      window.clearInterval(relogio);
+      window.removeEventListener(EVENTO_DADOS, aoGravar);
+      window.removeEventListener('online', aoConectar);
+      document.removeEventListener('visibilitychange', aoVoltar);
+    };
+  }, [enviarAgora, fazenda]);
 
   const enqueue = useCallback((input: RegistroOfflineInput) => {
-    if (!offline) return null;
-    const registro: RegistroOfflinePendente = {
-      ...input,
-      id: novoId(),
-      criadoEm: new Date().toISOString(),
-    };
-    setPending((current) => [registro, ...current]);
-    return registro;
-  }, [offline]);
-
-  const syncPending = useCallback(() => {
-    if (offline || pending.length === 0) return 0;
-    const total = pending.length;
-    setPending([]);
-    setLastSyncAt(new Date().toISOString());
-    return total;
-  }, [offline, pending.length]);
+    setHistorico((current) => {
+      const novo = [{ ...input, id: `l-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, criadoEm: new Date().toISOString() }, ...current].slice(0, MAXIMO_HISTORICO);
+      gravar(CHAVE_HISTORICO, novo);
+      return novo;
+    });
+  }, []);
 
   const value = useMemo<OfflineSyncContextValue>(
-    () => ({ enqueue, lastSyncAt, offline, pending, syncPending, toggleOffline }),
-    [enqueue, lastSyncAt, offline, pending, syncPending, toggleOffline],
+    () => ({ comConta: fazenda !== null, enqueue, enviando, enviarAgora, erro, historico, pendentes, semInternet, ultimoEnvio }),
+    [enqueue, enviando, enviarAgora, erro, fazenda, historico, pendentes, semInternet, ultimoEnvio],
   );
 
   return <OfflineSyncContext.Provider value={value}>{children}</OfflineSyncContext.Provider>;
@@ -102,13 +139,20 @@ export const useOfflineSync = (): OfflineSyncContextValue => {
   return context;
 };
 
-export const useRegistroOffline = () => {
-  const { enqueue, offline } = useOfflineSync();
-  return useCallback((input: RegistroOfflineInput) => {
-    if (!offline) return false;
-    enqueue(input);
-    return true;
-  }, [enqueue, offline]);
+/** Frase curta e verdadeira sobre onde estão os lançamentos. */
+export const situacaoEnvio = (
+  { comConta, enviando, erro, pendentes, semInternet, ultimoEnvio }: OfflineSyncContextValue,
+): { readonly icone: string; readonly titulo: string; readonly detalhe: string } => {
+  const faltam = `${plural(pendentes, 'registro', 'registros')} para enviar`;
+  if (!comConta) return { icone: 'save', titulo: 'Só neste aparelho', detalhe: semInternet ? 'Sem internet. Pode lançar normalmente' : 'Entre com sua conta para guardar na internet' };
+  if (semInternet) return { icone: 'cloud_off', titulo: 'Sem internet', detalhe: pendentes ? `${faltam} quando o sinal voltar` : 'Pode lançar normalmente' };
+  if (erro) return { icone: 'cloud_off', titulo: 'Envio parado', detalhe: erro };
+  if (enviando && pendentes > 0) return { icone: 'cloud_sync', titulo: 'Enviando...', detalhe: faltam };
+  if (pendentes > 0) return { icone: 'cloud_sync', titulo: 'Envio pendente', detalhe: faltam };
+  return { icone: 'cloud_done', titulo: 'Tudo guardado', detalhe: ultimoEnvio ? `Conferido em ${new Date(ultimoEnvio).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : 'Seus dados estão na internet' };
 };
+
+/** Anota o lançamento na lista dos últimos feitos. O dado em si já está gravado no aparelho. */
+export const useRegistroOffline = () => useOfflineSync().enqueue;
 
 export default OfflineSyncProvider;

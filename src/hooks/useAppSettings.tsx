@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { brand, profile, saudeDrawer } from '../data/mockData';
+import { EVENTO_DADOS, gravar } from '../utils/armazenamento';
 
 const STORAGE_KEY = 'boinamao-settings';
 
@@ -52,8 +53,21 @@ export const AppSettingsProvider = ({ children }: AppSettingsProviderProps) => {
   const [settings, setSettings] = useState<AppSettings>(carregarConfiguracoes);
 
   useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    gravar(STORAGE_KEY, settings);
   }, [settings]);
+
+  // O que chega de outro aparelho da fazenda também vale aqui.
+  useEffect(() => {
+    const aoGravar = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== STORAGE_KEY) return;
+      setSettings((atual) => {
+        const gravado = carregarConfiguracoes();
+        return JSON.stringify(gravado) === JSON.stringify(atual) ? atual : gravado;
+      });
+    };
+    window.addEventListener(EVENTO_DADOS, aoGravar);
+    return () => window.removeEventListener(EVENTO_DADOS, aoGravar);
+  }, []);
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setSettings((current) => ({ ...current, ...patch }));

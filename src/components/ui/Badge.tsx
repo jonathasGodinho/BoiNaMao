@@ -13,7 +13,7 @@ const TONE_CLASSES: Readonly<Record<string, string>> = {
   warning: 'bg-tertiary-fixed text-on-tertiary-fixed-variant',
   error: 'bg-error-container text-on-error-container',
   neutral: 'bg-surface-container text-on-surface-variant',
-  outline: 'bg-secondary-container text-on-secondary-fixed-variant',
+  outline: 'bg-secondary-container text-on-secondary-container',
 };
 
 export const Badge = ({

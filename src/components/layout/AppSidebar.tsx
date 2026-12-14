@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
-import { brand, navigation, profile } from '../../data/mockData';
+import { Link, useLocation } from 'react-router-dom';
+import { brand, itemDoMenu, navigation, profile } from '../../data/mockData';
 import { useAppSettings } from '../../hooks/useAppSettings';
-import { useAppToast } from '../../hooks/useAppToast';
-import { useOfflineSync } from '../../hooks/useOfflineSync';
+import { useDadosFazenda } from '../../hooks/useDadosFazenda';
+import { situacaoEnvio, useOfflineSync } from '../../hooks/useOfflineSync';
+import { contarRebanho } from '../../utils/gado';
+import { resumoCrias } from '../../utils/indicadores';
 import { Icon } from '../ui/Icon';
 
 export interface AppSidebarProps {
@@ -14,26 +16,13 @@ export interface AppSidebarProps {
 
 export const AppSidebar = ({ open, onClose, onLogout }: AppSidebarProps) => {
   const { settings } = useAppSettings();
-  const { showToast } = useAppToast();
-  const { offline, pending, syncPending, toggleOffline } = useOfflineSync();
+  const envio = useOfflineSync();
+  const { comConta, enviando, enviarAgora, pendentes, semInternet } = envio;
+  const situacao = situacaoEnvio(envio);
+  const dados = useDadosFazenda();
+  const ativo = itemDoMenu(useLocation().pathname);
+  const naFila = resumoCrias(dados.crias).fila.length;
   const [logoFailed, setLogoFailed] = useState(false);
-
-  const alternarOffline = () => {
-    const ativar = !offline;
-    toggleOffline();
-    showToast(
-      'Modo Curral',
-      ativar
-        ? 'Offline ativado: novos lançamentos ficarão pendentes neste dispositivo.'
-        : 'Online ativado: as pendências permanecem até sincronizar.',
-      ativar ? 'offline_pin' : 'cloud_done',
-    );
-  };
-
-  const sincronizar = () => {
-    const total = syncPending();
-    if (total > 0) showToast('Sincronização concluída', `${total} lançamento(s) sincronizado(s) neste dispositivo e removido(s) da fila.`, 'cloud_done');
-  };
 
   return (
     <>
@@ -86,31 +75,29 @@ export const AppSidebar = ({ open, onClose, onLogout }: AppSidebarProps) => {
             </span>
           </div>
 
-          <nav className="flex-1 px-space-md py-space-sm space-y-1 overflow-y-auto overscroll-contain" aria-label="Navegação principal">
+          <nav className="flex-1 px-space-md py-space-sm space-y-0.5 overflow-y-auto overscroll-contain" aria-label="Navegação principal">
             {navigation.map((item) => (
-              <NavLink
+              <Link
                 key={item.path}
                 to={item.path}
-                end={item.path === '/'}
                 onClick={onClose}
-                className={({ isActive }) =>
-                  `flex min-h-11 items-center justify-between px-space-md py-3 rounded-lg transition-colors ${
-                    isActive
-                      ? 'bg-primary text-on-primary font-semibold shadow-soft'
-                      : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
-                  }`
-                }
+                aria-current={item === ativo ? 'page' : undefined}
+                className={`flex min-h-12 items-center justify-between px-space-md py-2 rounded-lg transition-colors ${
+                  item === ativo
+                    ? 'bg-primary text-on-primary font-semibold shadow-soft'
+                    : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
+                }`}
               >
                 <span className="flex items-center gap-space-sm">
-                  <Icon name={item.icon} size={20} />
+                  <Icon name={item.icon} size={22} />
                   <span className="font-label-md text-label-md">{item.label}</span>
                 </span>
-                {item.badge && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-bold">
-                    {item.badge}
+                {item.path === '/cria-bezerros' && naFila > 0 && (
+                  <span title={`${naFila} na fila da desmama`} className="px-1.5 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-label-sm font-bold">
+                    {naFila}
                   </span>
                 )}
-              </NavLink>
+              </Link>
             ))}
           </nav>
         </div>
@@ -118,52 +105,42 @@ export const AppSidebar = ({ open, onClose, onLogout }: AppSidebarProps) => {
         <div className="p-space-md m-space-md rounded-xl bg-surface-container-low flex flex-col gap-space-sm">
           <div className="flex items-center justify-between gap-space-sm">
             <span className="font-label-sm text-label-sm text-on-surface-variant truncate">{profile.activeHerd}</span>
-            <span className="font-code-tabular font-bold text-primary text-label-sm shrink-0">{profile.activeHerdValue}</span>
+            <span className="font-code-tabular font-bold text-primary text-label-sm shrink-0">{contarRebanho(dados)} cab.</span>
           </div>
           <div className="h-px w-full bg-surface-variant" />
           <div className="flex items-center justify-between gap-space-xs text-secondary">
             <span className="flex items-center gap-space-xs min-w-0">
-              <Icon name={offline ? 'cloud_off' : 'cloud_done'} size={18} className="shrink-0" />
-              <span className="font-body-sm text-body-sm truncate">{offline ? 'Registrando no dispositivo' : profile.network}</span>
+              <Icon name={situacao.icone} size={18} className="shrink-0" />
+              <span className="font-body-sm text-body-sm truncate">{situacao.titulo}</span>
             </span>
-            {pending.length > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant font-code-tabular font-bold text-label-sm shrink-0">
-                {pending.length}
-              </span>
-            )}
           </div>
-          {pending.length > 0 && (
-            <span className="font-body-sm text-body-sm text-tertiary">
-              {pending.length} lançamento(s) aguardando sincronização
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={alternarOffline}
-            className="w-full min-h-11 flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-surface-container-highest hover:bg-surface-container-high text-primary hover:text-on-surface font-label-md text-label-md transition-colors"
-          >
-            <Icon name="offline_pin" size={18} />
-            {offline ? 'Modo Curral Ativo' : profile.offlineMode}
-          </button>
-          {pending.length > 0 && (
+          <span className="font-body-sm text-body-sm text-on-surface-variant">{situacao.detalhe}</span>
+          {comConta && pendentes > 0 && !semInternet && (
             <button
               type="button"
-              onClick={sincronizar}
-              disabled={offline}
-              title={offline ? 'Desative o Modo Curral para sincronizar' : 'Enviar pendências'}
-              className="w-full min-h-11 flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-primary text-on-primary hover:bg-primary-container disabled:opacity-50 font-label-md text-label-md transition-colors"
+              onClick={() => void enviarAgora()}
+              disabled={enviando}
+              className="w-full min-h-11 flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-50 font-label-md text-label-md transition-colors"
             >
               <Icon name="cloud_sync" size={18} />
-              Sincronizar {pending.length} pendente(s)
+              {enviando ? 'Enviando...' : 'Enviar agora'}
             </button>
           )}
+          <Link
+            to="/configuracoes"
+            onClick={onClose}
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-surface-container-highest px-3 py-2 font-label-md text-label-md text-primary sm:hidden"
+          >
+            <Icon name="settings" size={18} />
+            Configurações
+          </Link>
           <button
             type="button"
             onClick={() => { onLogout(); onClose(); }}
             className="w-full min-h-11 flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-surface-container text-on-surface-variant hover:bg-error-container hover:text-on-error-container font-label-md text-label-md transition-colors"
           >
-            <Icon name="logout" size={18} />
-            Sair do sistema
+            <Icon name={comConta ? 'logout' : 'login'} size={18} />
+            {comConta ? 'Sair do sistema' : 'Entrar com minha conta'}
           </button>
         </div>
       </aside>

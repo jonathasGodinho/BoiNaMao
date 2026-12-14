@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { novoRegistro, profile, quickActions } from '../../data/mockData';
-import { harvestOptions, useAppFilters } from '../../hooks/useAppFilters';
+import { Link, useLocation } from 'react-router-dom';
+import { brand, novoRegistro, profile, quickActions } from '../../data/mockData';
 import { useAppSettings } from '../../hooks/useAppSettings';
-import { useOfflineSync } from '../../hooks/useOfflineSync';
+import type { DadosFazenda } from '../../utils/dadosFazenda';
 import { Icon } from '../ui/Icon';
+import { BuscaAnimal } from './BuscaAnimal';
 
 export interface TopBarProps {
+  readonly dados: DadosFazenda;
+  readonly onAnimal: (brinco: string) => void;
   readonly dark: boolean;
   readonly onThemeToggle: () => void;
   readonly onQuickAction: (id: string) => void;
-  readonly onHarvestChange: (harvest: string) => void;
   readonly onMenuOpen: () => void;
-  readonly onLogout: () => void;
 }
 
 const VARIANT_TONES: Readonly<Record<string, string>> = {
@@ -29,35 +30,21 @@ const iniciais = (nome: string): string => nome
   .map((parte) => parte[0]?.toUpperCase() ?? '')
   .join('') || 'US';
 
-const formatarSincronizacao = (valor: string | null): string => {
-  if (!valor) return profile.syncTime;
-  const data = new Date(valor);
-  if (Number.isNaN(data.getTime())) return profile.syncTime;
-  return `Última sincronização: ${data.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
-};
-
-export const TopBar = ({ dark, onThemeToggle, onQuickAction, onHarvestChange, onMenuOpen, onLogout }: TopBarProps) => {
+export const TopBar = ({ dados, onAnimal, dark, onThemeToggle, onQuickAction, onMenuOpen }: TopBarProps) => {
   const { settings } = useAppSettings();
-  const { lastSyncAt, offline, pending } = useOfflineSync();
+  const { pathname } = useLocation();
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [harvestOpen, setHarvestOpen] = useState(false);
-  const { harvest, setHarvest } = useAppFilters();
   const menuRef = useRef<HTMLDivElement>(null);
-  const harvestRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!menuOpen && !harvestOpen) return undefined;
+    if (!menuOpen) return undefined;
     const handlePointer = (event: MouseEvent) => {
       const target = event.target as Node;
       if (menuRef.current && !menuRef.current.contains(target)) setMenuOpen(false);
-      if (harvestRef.current && !harvestRef.current.contains(target)) setHarvestOpen(false);
     };
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMenuOpen(false);
-        setHarvestOpen(false);
-      }
+      if (event.key === 'Escape') setMenuOpen(false);
     };
     document.addEventListener('mousedown', handlePointer);
     document.addEventListener('keydown', handleKey);
@@ -65,7 +52,7 @@ export const TopBar = ({ dark, onThemeToggle, onQuickAction, onHarvestChange, on
       document.removeEventListener('mousedown', handlePointer);
       document.removeEventListener('keydown', handleKey);
     };
-  }, [menuOpen, harvestOpen]);
+  }, [menuOpen]);
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -79,66 +66,20 @@ export const TopBar = ({ dark, onThemeToggle, onQuickAction, onHarvestChange, on
   return (
     <header className="fixed left-0 right-0 top-0 z-40 h-16 bg-surface/90 backdrop-blur-xl shadow-subtle lg:left-72">
       <div className="flex h-16 w-full items-center justify-between gap-space-sm px-space-md sm:px-space-lg lg:px-space-xl">
-        <div className="flex min-w-0 items-center gap-space-sm sm:gap-space-md">
+        <div className="flex min-w-0 items-center gap-space-sm sm:gap-space-md lg:hidden">
           <button
             type="button"
             onClick={onMenuOpen}
             aria-label="Abrir menu de navegação"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-surface-container-low text-on-surface-variant hover:text-primary lg:hidden"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-surface-container-low text-on-surface-variant hover:text-primary"
           >
             <Icon name="menu" size={22} />
           </button>
-          <div className="relative min-w-0" ref={harvestRef}>
-            <button
-              type="button"
-              onClick={() => setHarvestOpen((current) => !current)}
-              aria-expanded={harvestOpen}
-              aria-label={`Safra: ${harvest}. Alterar safra`}
-              className="flex max-w-[46vw] items-center gap-space-xs bg-surface-container-lowest px-3 py-2.5 rounded-lg shadow-soft text-on-surface cursor-pointer hover:bg-surface-container transition-colors sm:max-w-none lg:px-3 lg:py-1.5"
-            >
-              <Icon name="calendar_month" size={20} className="shrink-0 text-secondary" />
-              <span className="font-label-md text-label-md truncate">{harvest}</span>
-              <Icon name="arrow_drop_down" size={18} className="shrink-0" />
-            </button>
-            {harvestOpen && (
-              <div className="absolute left-0 top-full z-50 mt-1 w-56 max-w-[85vw] bg-surface-container-lowest rounded-lg shadow-elevated border border-surface-variant p-1">
-                {harvestOptions.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => {
-                      setHarvest(option);
-                      setHarvestOpen(false);
-                      onHarvestChange(option);
-                    }}
-                    className={`w-full text-left px-3 py-2.5 min-h-11 rounded font-body-sm text-body-sm hover:bg-surface-container-low ${
-                      option === harvest ? 'bg-secondary-fixed/50 text-primary font-semibold' : 'text-on-surface-variant'
-                    }`}
-                  >
-                    {option}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="hidden lg:flex items-center gap-2 pl-space-sm">
-            <Icon name={offline ? 'cloud_off' : pending.length ? 'cloud_sync' : 'cloud_done'} size={20} className="text-secondary" />
-            <div className="flex flex-col leading-tight">
-              <span className="font-label-sm text-label-sm font-semibold text-secondary">
-                {offline ? 'Modo Curral Ativo' : pending.length ? 'Sincronização pendente' : profile.syncTitle}
-              </span>
-              <span className="font-body-sm text-body-sm text-on-surface-variant">
-                {offline
-                  ? `${pending.length} lançamento(s) no dispositivo`
-                  : pending.length
-                    ? `${pending.length} aguardando envio`
-                    : formatarSincronizacao(lastSyncAt)}
-              </span>
-            </div>
-          </div>
+          <span className="truncate font-headline-sm text-headline-sm text-primary">{brand.name}</span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-space-sm sm:gap-space-lg">
+        <div className="flex shrink-0 items-center gap-space-sm lg:flex-1">
+          <div className="lg:mr-auto"><BuscaAnimal dados={dados} onEscolher={onAnimal} /></div>
           <button
             type="button"
             onClick={onThemeToggle}
@@ -149,24 +90,14 @@ export const TopBar = ({ dark, onThemeToggle, onQuickAction, onHarvestChange, on
             <Icon name={dark ? 'light_mode' : 'dark_mode'} size={20} />
           </button>
 
-          <button
-            type="button"
-            onClick={onLogout}
-            aria-label="Sair do sistema"
-            title="Sair do sistema"
-            className="hidden h-11 w-11 items-center justify-center rounded-lg bg-surface-container-low text-on-surface-variant transition-colors hover:bg-error-container hover:text-on-error-container lg:flex"
-          >
-            <Icon name="logout" size={20} />
-          </button>
-
-          <div className="relative" ref={menuRef}>
+          {pathname !== '/' && <div className="relative" ref={menuRef}>
             <button
               type="button"
               onClick={() => setMenuOpen((current) => !current)}
               aria-expanded={menuOpen}
               aria-haspopup="menu"
               aria-label={profile.newRecord}
-              className="h-11 bg-primary hover:bg-primary-container text-on-primary hover:text-on-primary-container px-space-sm sm:px-space-md py-2 rounded-lg font-label-md text-label-md font-semibold shadow-soft transition-colors flex items-center gap-1.5"
+              className="h-11 bg-primary hover:bg-primary/90 text-on-primary hover:text-on-primary-container px-space-sm sm:px-space-md py-2 rounded-lg font-label-md text-label-md font-semibold shadow-soft transition-colors flex items-center gap-1.5"
             >
               <Icon name="add_circle" size={20} />
               <span className="hidden sm:inline">{profile.newRecord}</span>
@@ -174,7 +105,7 @@ export const TopBar = ({ dark, onThemeToggle, onQuickAction, onHarvestChange, on
             </button>
 
             {menuOpen && (
-              <div role="menu" className="absolute right-0 top-full mt-2 w-[min(20rem,calc(100vw-2rem))] bg-surface-container-lowest rounded-xl shadow-elevated border border-outline-variant/30 p-space-sm z-50">
+              <div role="menu" className="absolute right-0 top-full mt-2 w-[min(20rem,calc(100vw-2rem))] max-h-[calc(100dvh-5rem)] overflow-y-auto bg-surface-container-lowest rounded-xl shadow-elevated border border-outline-variant/30 p-space-sm z-50">
                 <div className="px-space-sm pb-space-sm border-b border-surface-variant">
                   <span className="font-headline-sm text-headline-sm text-primary font-bold">{novoRegistro.title}</span>
                   <span className="block font-body-sm text-body-sm text-on-surface-variant">{novoRegistro.subtitle}</span>
@@ -207,10 +138,10 @@ export const TopBar = ({ dark, onThemeToggle, onQuickAction, onHarvestChange, on
                 </div>
               </div>
             )}
-          </div>
+          </div>}
 
-          <div className="hidden sm:block h-6 w-px bg-surface-variant" />
-          <div className="hidden sm:flex items-center gap-space-sm">
+          <div className="hidden md:block h-6 w-px bg-surface-variant" />
+          <Link to="/configuracoes" title="Configurações" aria-label="Configurações" className="hidden min-h-11 items-center gap-space-sm rounded-lg px-2 hover:bg-surface-container sm:flex">
             {avatarFailed ? (
               <span className="w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center font-label-sm font-bold">
                 {iniciais(settings.userName)}
@@ -225,9 +156,10 @@ export const TopBar = ({ dark, onThemeToggle, onQuickAction, onHarvestChange, on
             )}
             <div className="hidden md:flex flex-col leading-tight">
               <span className="font-label-md text-label-md font-semibold text-primary">{settings.userName}</span>
-              <span className="font-body-sm text-body-sm text-on-surface-variant">{settings.userRole}</span>
+              <span className="font-body-sm text-body-sm text-on-surface-variant">Configurações</span>
             </div>
-          </div>
+            <Icon name="settings" size={22} className="text-on-surface-variant" />
+          </Link>
         </div>
       </div>
     </header>

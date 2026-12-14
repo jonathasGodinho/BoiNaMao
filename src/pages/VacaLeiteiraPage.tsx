@@ -1,340 +1,257 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { LeiteHeader } from '../components/leite/LeiteHeader';
-import { LeiteKpis } from '../components/leite/LeiteKpis';
-import { LeiteBanner } from '../components/leite/LeiteBanner';
-import { RelatorioOrdenha } from '../components/leite/RelatorioOrdenha';
-import { LeiteIndicators } from '../components/leite/LeiteIndicators';
-import { LeiteFilters } from '../components/leite/LeiteFilters';
-import { LeiteTable } from '../components/leite/LeiteTable';
-import { LeiteDrawer, type OrdenhaDiariaPayload } from '../components/leite/LeiteDrawer';
+import { useCallback, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { AnimalDrawer } from '../components/animais/AnimalDrawer';
 import { CadastroVacaDrawer, type CadastroVacaPayload } from '../components/leite/CadastroVacaDrawer';
-import { LeiteControleDrawer, type ControleLeiteiroPayload } from '../components/leite/LeiteControleDrawer';
+import { LeiteDrawer, type OrdenhaDiariaPayload } from '../components/leite/LeiteDrawer';
+import { RelatorioOrdenha } from '../components/leite/RelatorioOrdenha';
+import { Badge } from '../components/ui/Badge';
+import { DataTable, Dupla, type AcaoLinha, type Coluna } from '../components/ui/DataTable';
 import { DetailDrawer, type DetailSection } from '../components/ui/DetailDrawer';
+import { FilterBar } from '../components/ui/FilterBar';
+import { KpiCards } from '../components/ui/KpiCards';
+import { PageHeader } from '../components/ui/PageHeader';
+import { leiteRecords, ordenhasDiarias } from '../data/exemplos';
+import type { LeiteRecord, OrdenhaDiaria, SituacaoVaca } from '../data/mockData';
+import { useAcaoUrl } from '../hooks/useAcaoUrl';
 import { useAppToast } from '../hooks/useAppToast';
+import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { useRegistroOffline } from '../hooks/useOfflineSync';
-import { usePagination } from '../hooks/usePagination';
 import { usePersistentState } from '../hooks/usePersistentState';
-import {
-  leiteDrawer,
-  leiteRecords,
-  leiteTabs,
-  leiteToasts,
-  ordenhasDiarias,
-  type EngordaKpi,
-  type LeiteRecord,
-  type OrdenhaDiaria,
-} from '../data/mockData';
-import { printReportPdf, recordsToReport } from '../utils/reports';
+import { CHAVES } from '../utils/armazenamento';
+import { avisoDeOrdenha } from '../utils/limites';
+import { diasAtras } from '../utils/datas';
+import { indicadoresLeite, ordenhasEmOrdem } from '../utils/indicadores';
+import { dataBr, hojeIso, litros, numeroBr, plural } from '../utils/numeros';
+import { mesDe, ordenhasPorMes, type MesOrdenha } from '../utils/ordenhaMensal';
+import { comBrinco, conferirBrincoNovo, SITUACAO_VACA, textoForaDaLista, type VacaVista } from '../utils/rebanho';
+import { printReportPdf } from '../utils/reports';
 
-export interface VacaLeiteiraPageProps {
-  readonly preview?: boolean;
-}
+const ABAS: readonly { readonly id: string; readonly label: string; readonly icon: string; readonly inclui: (vaca: VacaVista) => boolean }[] = [
+  { id: 'todos', label: 'Todas', icon: 'list_alt', inclui: () => true },
+  { id: 'lactacao', label: 'Em lactação', icon: 'local_drink', inclui: (vaca) => vaca.situacao === 'lactacao' },
+  { id: 'secas', label: 'Secas', icon: 'event_busy', inclui: (vaca) => vaca.situacao === 'secas' },
+  { id: 'parto', label: 'Perto do parto', icon: 'child_care', inclui: (vaca) => vaca.situacao === 'parto' },
+  { id: 'atencao', label: 'Precisam de atenção', icon: 'warning', inclui: (vaca) => vaca.atencao !== null },
+];
 
-const montarLabel = (iso: string): string => {
-  const [ano, mes, dia] = iso.split('-');
-  return `${dia}/${mes}/${ano}`;
-};
+const lactacao = (vaca: VacaVista): string => vaca.diasLactacao === null ? '—' : plural(vaca.diasLactacao, 'dia', 'dias');
+
+const COLUNAS: readonly Coluna<VacaVista>[] = [
+  { titulo: 'Vaca', celula: (vaca) => <Dupla forte cima={vaca.tag} baixo={vaca.breed} /> },
+  { titulo: 'Pasto', celula: (vaca) => <Dupla cima={vaca.local} baixo={vaca.local === vaca.pasture ? '' : `Depois: ${vaca.pasture}`} /> },
+  { titulo: 'Dias em lactação', celula: lactacao },
+  {
+    titulo: 'Situação',
+    celula: (vaca) => <span className="flex flex-col items-start gap-1"><Badge tone={vaca.atencao ? 'neutral' : vaca.tom}>{vaca.status}</Badge>{vaca.atencao && <Badge tone={vaca.tom}>{vaca.atencao}</Badge>}</span>,
+  },
+];
+
+/** Matriz ou novilha que já está no Rebanho pode virar vaca leiteira com o mesmo brinco. */
+const VIRA_VACA = ['matriz', 'saude', 'cadastro'] as const;
+
+const SITUACAO_CADASTRO: Readonly<Record<string, SituacaoVaca>> = { 'Em lactação': 'lactacao', Seca: 'secas', 'Pré-parto': 'parto' };
 
 export const VacaLeiteiraPage = () => {
-  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { showToast } = useAppToast();
   const registrar = useRegistroOffline();
-  const [cows, setCows] = usePersistentState<readonly LeiteRecord[]>('boinamao-leite-rebanho', leiteRecords);
-  const [registrosOrdenha, setRegistrosOrdenha] = usePersistentState<readonly OrdenhaDiaria[]>('boinamao-leite-ordenhas', ordenhasDiarias);
+  const dados = useDadosFazenda();
+  const { vacas, todasVacas, ordenhas } = dados;
+  const [, setVacas] = usePersistentState<readonly LeiteRecord[]>(CHAVES.leite, leiteRecords);
+  const [, setOrdenhas] = usePersistentState<readonly OrdenhaDiaria[]>(CHAVES.ordenhas, ordenhasDiarias);
+  const [aba, setAba] = useState('todos');
   const [query, setQuery] = useState('');
-  const [activeTab, setActiveTab] = useState('todos');
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [cadastroOpen, setCadastroOpen] = useState(false);
-  const [controleOpen, setControleOpen] = useState(false);
-  const [controleTag, setControleTag] = useState<string | undefined>();
-  const [ordenhaEdicao, setOrdenhaEdicao] = useState<OrdenhaDiaria | null>(null);
-  const [detalhe, setDetalhe] = useState<{ record: LeiteRecord; saude: boolean } | null>(null);
+  const [cadastro, setCadastro] = useState(false);
+  const [ordenha, setOrdenha] = useState<{ readonly registro?: OrdenhaDiaria; readonly data?: string } | null>(null);
+  const [mesEscolhido, setMesEscolhido] = useState<string | null>(null);
+  const [detalheId, setDetalheId] = useState<string | null>(null);
+  const [corrigir, setCorrigir] = useState<string | null>(null);
+  const detalhe = vacas.find((item) => item.id === detalheId);
 
-  useEffect(() => {
-    const acao = searchParams.get('acao');
-    if (acao === 'ordenha') {
-      const dataParam = searchParams.get('data');
-      const registro = dataParam ? ordenhasDiarias.find((item) => item.date === dataParam) : undefined;
-      setOrdenhaEdicao(registro ?? null);
-      setDrawerOpen(true);
+  useAcaoUrl((parametros) => {
+    const acao = parametros.get('acao');
+    if (acao === 'ordenha') setOrdenha({});
+    if (acao === 'cadastrar') setCadastro(true);
+    if (parametros.get('aba')) setAba(parametros.get('aba') ?? 'todos');
+    const mes = parametros.get('mes');
+    if (mes) {
+      setMesEscolhido(mes);
+      window.setTimeout(() => document.getElementById('ordenha-por-mes')?.scrollIntoView());
     }
-    if (acao === 'cadastrar' || acao === 'vaca') {
-      setCadastroOpen(true);
-    }
-  }, [searchParams]);
+  });
 
-  const records = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    return cows.filter((record) => {
-      const matchesQuery = !term || [record.tag, record.breed, record.pasture, record.status]
-        .some((value) => value.toLowerCase().includes(term));
-      return matchesQuery && (activeTab === 'todos' || record.filters.includes(activeTab));
-    });
-  }, [cows, query, activeTab]);
+  const filtradas = useMemo(() => {
+    const termo = query.trim().toLowerCase();
+    const inclui = ABAS.find((item) => item.id === aba)?.inclui ?? (() => true);
+    return vacas.filter((vaca) => inclui(vaca)
+      && (!termo || [vaca.tag, vaca.breed, vaca.local, vaca.pasture, vaca.status].some((texto) => texto.toLowerCase().includes(termo))));
+  }, [aba, query, vacas]);
 
-  const totalPaginas = Math.max(1, Math.ceil(records.length / 5));
-  const { page, goTo } = usePagination(totalPaginas);
-  const paginaAtual = Math.min(page, totalPaginas);
-  const registrosDaPagina = records.slice((paginaAtual - 1) * 5, paginaAtual * 5);
+  const meses = useMemo(() => ordenhasPorMes(ordenhas), [ordenhas]);
+  const mesAberto = meses.find((item) => item.mes === mesEscolhido) ?? meses[meses.length - 1];
+  const fora = todasVacas.length - vacas.length;
 
-  const herdTotal = 120 + cows.length - leiteRecords.length;
-  const tabs = useMemo(() => leiteTabs.map((tab) => tab.id === 'todos' ? { ...tab, badge: String(herdTotal) } : tab), [herdTotal]);
-  const producaoDoDia = useMemo(() => {
-    const ordenado = [...registrosOrdenha].sort((a, b) => a.date.localeCompare(b.date));
-    return ordenado[ordenado.length - 1]?.liters ?? 2480;
-  }, [registrosOrdenha]);
-
-  const showToastTuple = useCallback((tuple: readonly [string, string, string]) => {
-    showToast(tuple[0], tuple[1], tuple[2]);
-  }, [showToast]);
-
-  const openOrdenha = useCallback((registro?: OrdenhaDiaria) => {
-    setOrdenhaEdicao(registro ?? null);
-    setDrawerOpen(true);
-  }, []);
-
-  const handleSaveCadastro = useCallback((payload: CadastroVacaPayload) => {
-    const emLactacao = payload.status === 'Em lactação';
-    const preParto = payload.status === 'Pré-parto';
-    const tag = payload.tag.startsWith('#') ? payload.tag : `#${payload.tag}`;
-    const record: LeiteRecord = {
-      id: tag.replace('#', ''),
-      tag,
+  const salvarCadastro = useCallback((payload: CadastroVacaPayload) => {
+    if (conferirBrincoNovo(dados, payload.tag, VIRA_VACA)) return;
+    const situacao = SITUACAO_CADASTRO[payload.status] ?? 'secas';
+    const emLactacao = situacao === 'lactacao';
+    const dias = numeroBr(payload.days);
+    const vaca: LeiteRecord = {
+      id: `vaca-${Date.now()}`,
+      tag: comBrinco(payload.tag),
       breed: payload.breed,
       pasture: payload.pasture,
-      days: emLactacao ? `${payload.days || '0'} dias` : '0 dias',
-      currentMilk: emLactacao ? `${payload.milk || '0'} L/dia` : 'Aguardando parto',
-      average305: '—',
-      composition: 'A medir',
-      ccs: '—',
-      lastTest: '19/Mai/2026',
-      status: emLactacao ? 'Em lactação • Novo cadastro' : preParto ? 'Pré-parto • Colostro' : 'Seca • Aguardando parto',
-      statusTone: emLactacao ? 'success' : preParto ? 'warning' : 'neutral',
-      priority: 'routine',
-      note: payload.notes || `Nascida em ${payload.birth} • vinculada ao prontuário sanitário`,
-      checks: payload.checks,
-      filters: emLactacao ? ['todos', 'lactacao'] : preParto ? ['todos', 'parto'] : ['todos', 'secas'],
+      situacao,
+      ...(emLactacao && dias !== null && dias >= 0 ? { lactacaoDesde: diasAtras(Math.round(dias)) } : {}),
+      note: [`Nascida em ${dataBr(payload.birth)}`, payload.notes.trim()].filter(Boolean).join('. '),
     };
-    setCows((current) => [record, ...current]);
-    setCadastroOpen(false);
-    setActiveTab('todos');
+    setVacas((current) => [vaca, ...current]);
+    setCadastro(false);
+    setAba('todos');
     setQuery('');
-    const pendente = registrar({
-      modulo: 'Vaca Leiteira',
-      titulo: 'Cadastro de vaca leiteira',
-      detalhe: `${tag} • ${payload.breed} • ${payload.pasture}`,
-      icone: 'pets',
-      payload,
-    });
-    showToast(leiteToasts.cadastro[0], `${leiteToasts.cadastro[1]} ${tag} • ${payload.breed}.${pendente ? ' Pendente de sincronização.' : ''}`, leiteToasts.cadastro[2]);
-  }, [registrar, showToast]);
+    registrar({ modulo: 'Leite', titulo: 'Cadastro de vaca leiteira', detalhe: `${vaca.tag} • ${vaca.breed} • ${vaca.pasture}`, icone: 'pets', payload });
+    showToast('Vaca cadastrada', `${vaca.tag} • ${vaca.breed}. Salvo neste aparelho.`, 'pets');
+  }, [dados, registrar, setVacas, showToast]);
 
-  const exportarOrdenha = useCallback(() => {
-    const total = registrosOrdenha.reduce((soma, registro) => soma + registro.liters, 0);
-    printReportPdf({
-      title: 'Relatório Diário de Ordenha',
-      eyebrow: 'VACA LEITEIRA • ÚLTIMOS 30 DIAS',
-      subtitle: `${registrosOrdenha.length} dias registrados • ${total.toLocaleString('pt-BR')} L no período`,
-      lines: [`Média diária: ${(total / Math.max(registrosOrdenha.length, 1)).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} L`, `Rebanho: ${herdTotal} vacas`],
-      columns: ['Data', 'Litros', 'Observações'],
-      rows: registrosOrdenha.map((registro) => [registro.label, `${registro.liters.toLocaleString('pt-BR')} L`, registro.notes]),
-      filename: 'relatorio-ordenha-30-dias',
-    });
-    showToastTuple(leiteToasts.relatorio);
-  }, [herdTotal, registrosOrdenha, showToastTuple]);
-
-  const exportarRebanho = useCallback(() => {
-    const report = recordsToReport(records);
-    printReportPdf({
-      title: 'Relatório do Rebanho Leiteiro',
-      eyebrow: 'VACA LEITEIRA • CONTROLE DE PRODUÇÃO',
-      subtitle: `${records.length} vacas no filtro atual de ${herdTotal} animais`,
-      lines: [`Produção do último dia: ${producaoDoDia.toLocaleString('pt-BR')} L`, `${registrosOrdenha.length} dias de ordenha no período`],
-      columns: report.columns,
-      rows: report.rows,
-      filename: 'relatorio-rebanho-leiteiro',
-    });
-    showToastTuple(leiteToasts.export);
-  }, [herdTotal, producaoDoDia, records, registrosOrdenha.length, showToastTuple]);
-
-  const handleSaveOrdenha = useCallback((payload: OrdenhaDiariaPayload) => {
-    const data = payload.date || leiteDrawer.dateValue;
+  const salvarOrdenha = useCallback((payload: OrdenhaDiariaPayload) => {
     const registro: OrdenhaDiaria = {
-      id: `ordenha-${data}`,
-      date: data,
-      label: montarLabel(data),
-      liters: Math.max(0, payload.liters),
-      notes: payload.notes || 'Ordenha registrada no curral leiteiro',
-      checks: payload.checks,
+      id: `ordenha-${payload.date}`,
+      date: payload.date,
+      label: dataBr(payload.date),
+      liters: payload.liters,
+      notes: payload.notes.trim(),
     };
-    setRegistrosOrdenha((current) => {
-      const atualizados = current.some((item) => item.date === data)
-        ? current.map((item) => item.date === data ? registro : item)
-        : [...current, registro];
-      return [...atualizados].sort((a, b) => a.date.localeCompare(b.date)).slice(-30);
-    });
-    setDrawerOpen(false);
-    setOrdenhaEdicao(null);
-    const pendente = registrar({
-      modulo: 'Vaca Leiteira',
-      titulo: 'Ordenha do dia',
-      detalhe: `${registro.label} • ${registro.liters.toLocaleString('pt-BR')} L`,
-      icone: 'local_drink',
-      payload,
-    });
-    showToast(leiteToasts.ordenha[0], `${leiteToasts.ordenha[1]} ${registro.label}: ${registro.liters.toLocaleString('pt-BR')} L.${pendente ? ' Pendente de sincronização.' : ''}`, leiteToasts.ordenha[2]);
-  }, [registrar, showToast]);
+    const atualizadas = ordenhasEmOrdem([...ordenhas.filter((item) => item.date !== payload.date), registro]);
+    const mes = ordenhasPorMes(atualizadas).find((item) => item.mes === mesDe(payload.date));
+    setOrdenhas(atualizadas);
+    setMesEscolhido(mesDe(payload.date));
+    setOrdenha(null);
+    registrar({ modulo: 'Leite', titulo: 'Ordenha do dia', detalhe: `${registro.label} • ${litros(registro.liters)} L`, icone: 'local_drink', payload });
+    showToast(
+      mes?.fechado ? `${mes.nome} fechado` : 'Ordenha salva',
+      `${registro.label}: ${litros(registro.liters)} L. ${mes?.fechado ? 'Total do mês' : 'Total do mês até agora'}: ${litros(mes?.total ?? registro.liters)} L.`,
+      'local_drink',
+    );
+  }, [ordenhas, registrar, setOrdenhas, showToast]);
 
-  const openControle = useCallback((tag?: string) => {
-    setControleTag(tag);
-    setControleOpen(true);
+  const mudarSituacao = useCallback((vaca: VacaVista, situacao: SituacaoVaca) => {
+    if (situacao === vaca.situacao) return;
+    setVacas((current) => current.map((item) => item.id === vaca.id
+      ? { ...item, situacao, lactacaoDesde: situacao === 'lactacao' ? hojeIso() : undefined }
+      : item));
+    registrar({ modulo: 'Leite', titulo: 'Situação da vaca', detalhe: `${vaca.tag} • ${SITUACAO_VACA[situacao]}`, icone: 'pets', payload: { tag: vaca.tag, situacao, data: hojeIso() } });
+    showToast('Situação alterada', `${vaca.tag}: ${SITUACAO_VACA[situacao]}. Salvo neste aparelho.`, 'pets');
+  }, [registrar, setVacas, showToast]);
+
+  const exportarOrdenha = useCallback((item: MesOrdenha) => {
+    printReportPdf({
+      title: `Ordenha de ${item.nome}`,
+      subtitle: `${item.fechado ? 'Mês fechado' : 'Mês em andamento'} • ${item.fechado ? 'Total' : 'Total até agora'}: ${litros(item.total)} L`,
+      lines: [`Média por dia: ${litros(item.media)} L`, `Dias lançados: ${item.diasLancados} de ${item.diasDoMes}`],
+      columns: ['Data', 'Litros', 'Observação'],
+      rows: item.dias.map((dia) => [dia.label, `${litros(dia.liters)} L`, dia.notes]),
+    });
   }, []);
 
-  const handleSaveControle = useCallback((payload: ControleLeiteiroPayload) => {
-    const data = payload.date || '2026-05-19';
-    const [ano, mes, dia] = data.split('-');
-    const label = dia && mes && ano ? `${dia}/${mes}/${ano}` : data;
-    const gordura = payload.fat.trim() ? `${payload.fat.trim()}%` : '-';
-    const proteina = payload.protein.trim() ? `${payload.protein.trim()}%` : '-';
-    const composicao = payload.fat.trim() || payload.protein.trim() ? `${gordura} / ${proteina}` : 'A medir';
-    const ccsValor = payload.ccs.trim();
-    setCows((current) => current.map((cow) => cow.tag !== payload.tag ? cow : {
-      ...cow,
-      currentMilk: payload.milk.trim() ? `${payload.milk.trim()} L/dia` : cow.currentMilk,
-      composition: composicao,
-      ccs: ccsValor ? (ccsValor.includes('mil') ? ccsValor : `${ccsValor} mil`) : cow.ccs,
-      lastTest: label,
-      note: payload.notes.trim() || `Controle leiteiro registrado em ${label}`,
-    }));
-    setControleOpen(false);
-    setControleTag(undefined);
-    const pendente = registrar({
-      modulo: 'Vaca Leiteira',
-      titulo: 'Controle leiteiro (prova de produção)',
-      detalhe: `${payload.tag} • ${payload.milk} L/dia • ${label}`,
-      icone: 'science',
-      payload,
+  const exportarVacas = useCallback(() => {
+    printReportPdf({
+      title: 'Relatório das Vacas Leiteiras',
+      subtitle: `${filtradas.length} de ${vacas.length} vacas`,
+      columns: ['Vaca', 'Raça', 'Pasto', 'Lactação', 'Situação'],
+      rows: filtradas.map((vaca) => [vaca.tag, vaca.breed, vaca.local, lactacao(vaca), [vaca.status, vaca.atencao].filter(Boolean).join(' • ')]),
     });
-    showToast(
-      leiteToasts.controle[0],
-      `Prova de produção de ${payload.tag} registrada em ${label} (${payload.milk} L/dia). Calendário da safra atualizado.${pendente ? ' Pendente de sincronização.' : ''}`,
-      leiteToasts.controle[2],
-    );
-  }, [registrar, showToast]);
+  }, [filtradas, vacas.length]);
 
-  const detalheSections = useMemo<readonly DetailSection[]>(() => detalhe ? [
+  const acoes = (vaca: VacaVista): readonly AcaoLinha[] => [
+    { label: 'Ficha', icon: 'badge', onClick: () => setDetalheId(vaca.id) },
+    { label: 'Corrigir', icon: 'edit', onClick: () => setCorrigir(vaca.tag) },
+  ];
+
+  const secoes = useMemo<readonly DetailSection[]>(() => detalhe ? [
     {
       title: 'Vaca',
       rows: [
-        { label: 'Brinco', value: detalhe.record.tag, icon: 'badge' },
-        { label: 'Raça', value: detalhe.record.breed, icon: 'pets' },
-        { label: 'Pastagem', value: detalhe.record.pasture, icon: 'grass' },
-        { label: 'Lactação', value: detalhe.record.days, icon: 'calendar_month' },
-      ],
-    },
-    {
-      title: 'Produção',
-      rows: [
-        { label: 'Leite atual', value: detalhe.record.currentMilk, icon: 'local_drink' },
-        { label: 'Média 305 dias', value: detalhe.record.average305, icon: 'show_chart' },
-        { label: 'Composição', value: detalhe.record.composition, icon: 'science' },
-        { label: 'Último teste', value: detalhe.record.lastTest, icon: 'event' },
-      ],
-    },
-    {
-      title: detalhe.saude ? 'Sanidade' : 'Situação',
-      rows: [
-        { label: 'Status', value: detalhe.record.status, icon: 'verified' },
-        { label: 'CCS', value: detalhe.record.ccs === '—' ? '—' : `${detalhe.record.ccs} mil/mL`, icon: 'health_and_safety' },
-        { label: 'Observações', value: detalhe.record.note, icon: 'notes' },
-        ...(detalhe.record.checks ? [{ label: 'Checklist', value: `${detalhe.record.checks.filter(Boolean).length}/${detalhe.record.checks.length} itens confirmados`, icon: 'fact_check' }] : []),
+        { label: 'Raça', value: detalhe.breed, icon: 'pets' },
+        { label: 'Pasto', value: detalhe.local, icon: 'grass' },
+        ...(detalhe.local === detalhe.pasture ? [] : [{ label: 'Depois do tratamento', value: detalhe.pasture, icon: 'grass' }]),
+        { label: 'Situação', value: detalhe.status, icon: 'verified' },
+        ...(detalhe.diasLactacao === null ? [] : [{ label: 'Dias em lactação', value: lactacao(detalhe), icon: 'calendar_month' }]),
+        ...(detalhe.atencao ? [{ label: 'Atenção', value: detalhe.atencao, icon: 'warning' }] : []),
+        ...(detalhe.note ? [{ label: 'Observações', value: detalhe.note, icon: 'notes' }] : []),
       ],
     },
   ] : [], [detalhe]);
 
   return (
-    <div className="flex flex-col w-full gap-space-lg">
-      <LeiteHeader
-        onAction={(kind) => {
-          if (kind === 'cadastrar') setCadastroOpen(true);
-          if (kind === 'ordenha') openOrdenha();
-          if (kind === 'controle') openControle();
-          if (kind === 'export') exportarRebanho();
-        }}
+    <div className="flex w-full flex-col gap-space-md">
+      <PageHeader
+        titulo="Leite"
+        descricao="Quanto leite foi tirado no dia e o total do mês."
+        acoes={[
+          { label: 'Ordenha do dia', icon: 'local_drink', onClick: () => setOrdenha({}) },
+          { label: 'Cadastrar vaca', icon: 'pets', onClick: () => setCadastro(true) },
+          { label: 'PDF das vacas', icon: 'picture_as_pdf', onClick: exportarVacas },
+        ]}
       />
-      <LeiteKpis
-        herdCount={herdTotal}
-        dailyLitros={producaoDoDia}
-        onSelect={(kpi: EngordaKpi) => showToast(
-          kpi.label,
-          `${kpi.id === 'rebanho' ? herdTotal : kpi.id === 'producao' ? producaoDoDia : kpi.value} ${kpi.unit} — ${kpi.details.map((detail) => `${detail.label}: ${detail.value}`).join(' · ')}`,
-          kpi.icon,
-        )}
-      />
-      <LeiteBanner
-        onViewPending={() => {
-          setActiveTab('lactacao');
-          showToastTuple(leiteToasts.pending);
-        }}
-        onLaunchCollective={() => openOrdenha()}
-      />
+      <KpiCards kpis={indicadoresLeite(ordenhas)} />
       <RelatorioOrdenha
-        records={registrosOrdenha}
-        onEditDay={(registro) => openOrdenha(registro)}
+        meses={meses}
+        mes={mesAberto}
+        onMes={setMesEscolhido}
+        onEditDay={(registro) => setOrdenha({ registro })}
+        onLancarDia={(data) => setOrdenha({ data })}
         onExport={exportarOrdenha}
       />
-      <LeiteIndicators
-        onSelectBreed={(breed) => showToast(leiteToasts.controle[0], `Raça ${breed} selecionada na produção leiteira.`, leiteToasts.controle[2])}
-        onSelectProtocol={(title) => showToast(leiteToasts.controle[0], `Protocolo ${title}: prontuários sanitários atualizados.`, leiteToasts.controle[2])}
+      <h2 className="font-headline-sm text-headline-sm text-primary">Vacas</h2>
+      <FilterBar
+        tabs={ABAS.map((item) => ({ ...item, badge: String(vacas.filter(item.inclui).length) }))}
+        active={aba}
+        onChange={setAba}
+        query={query}
+        onQuery={setQuery}
+        placeholder="Buscar brinco, raça ou pasto"
       />
-      <LeiteFilters query={query} onQuery={setQuery} activeTab={activeTab} onTab={setActiveTab} visibleCount={records.length} tabs={tabs} />
-      <LeiteTable
-        records={registrosDaPagina}
-        page={paginaAtual}
-        totalPages={totalPaginas}
-        totalCount={records.length}
-        onAction={(record: LeiteRecord, kind) => {
-          if (kind === 'controle') openControle(record.tag);
-          if (kind === 'detail') setDetalhe({ record, saude: false });
-          if (kind === 'health') setDetalhe({ record, saude: true });
-        }}
-        onPage={goTo}
+      <DataTable
+        itens={filtradas}
+        chave={(vaca) => vaca.id}
+        colunas={COLUNAS}
+        acoes={acoes}
+        vazio="Nenhuma vaca neste filtro."
+        nome={['vaca', 'vacas']}
+        rodape={fora > 0 ? textoForaDaLista(fora) : undefined}
       />
-      <LeiteDrawer
-        open={drawerOpen}
-        initialDate={ordenhaEdicao?.date}
-        initialLitros={ordenhaEdicao?.liters}
-        initialNotes={ordenhaEdicao?.notes}
-        onClose={() => {
-          setDrawerOpen(false);
-          setOrdenhaEdicao(null);
-        }}
-        onSave={handleSaveOrdenha}
-      />
-      <LeiteControleDrawer
-        open={controleOpen}
-        cows={cows}
-        initialTag={controleTag}
-        onClose={() => {
-          setControleOpen(false);
-          setControleTag(undefined);
-        }}
-        onSave={handleSaveControle}
-      />
-      <CadastroVacaDrawer
-        open={cadastroOpen}
-        onClose={() => setCadastroOpen(false)}
-        onSave={handleSaveCadastro}
-      />
+      <LeiteDrawer open={ordenha !== null} registro={ordenha?.registro} data={ordenha?.data} ordenhas={ordenhas} avisar={(dia, total) => avisoDeOrdenha(ordenhas, vacas.filter((vaca) => vaca.situacao === 'lactacao').length, dia, total)} onClose={() => setOrdenha(null)} onSave={salvarOrdenha} />
+      <CadastroVacaDrawer open={cadastro} conferir={(brinco) => conferirBrincoNovo(dados, brinco, VIRA_VACA)} onClose={() => setCadastro(false)} onSave={salvarCadastro} />
       <DetailDrawer
         open={Boolean(detalhe)}
-        title={detalhe ? `${detalhe.saude ? 'Sanidade' : 'Ficha'} ${detalhe.record.tag}` : 'Ficha da Vaca'}
-        subtitle={detalhe?.record.breed}
-        icon={detalhe?.saude ? 'health_and_safety' : 'badge'}
-        sections={detalheSections}
-        onClose={() => setDetalhe(null)}
+        title={detalhe ? `Vaca ${detalhe.tag}` : 'Vaca'}
+        subtitle={detalhe?.breed}
+        sections={secoes}
+        footer={detalhe && (
+          <div className="flex w-full flex-col gap-space-sm">
+            <label className="flex flex-col gap-1 font-label-sm text-label-sm text-on-surface-variant">
+              Mudar situação
+              <select
+                value={detalhe.situacao}
+                onChange={(event) => mudarSituacao(detalhe, event.target.value as SituacaoVaca)}
+                className="min-h-11 rounded-lg bg-surface-container-lowest px-3 py-2.5 font-body-md text-body-md text-on-surface outline-none focus:ring-2 focus:ring-primary"
+              >
+                {Object.entries(SITUACAO_VACA).map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>)}
+              </select>
+            </label>
+            <div className="flex gap-space-sm">
+              <button type="button" onClick={() => navigate(`/mortalidade-saude?acao=atendimento&brinco=${encodeURIComponent(detalhe.tag)}`)} className="min-h-11 flex-1 rounded-lg bg-surface-container-lowest py-2.5 font-label-md text-label-md text-primary hover:bg-surface-container">
+                Registrar atendimento
+              </button>
+              <button type="button" onClick={() => navigate(`/mortalidade-saude?acao=baixa&brinco=${encodeURIComponent(detalhe.tag)}`)} className="min-h-11 flex-1 rounded-lg bg-surface-container-lowest py-2.5 font-label-md text-label-md text-error hover:bg-surface-container">
+                Registrar baixa
+              </button>
+            </div>
+          </div>
+        )}
+        onClose={() => setDetalheId(null)}
       />
+      <AnimalDrawer dados={dados} alvo={corrigir} onClose={() => setCorrigir(null)} />
     </div>
   );
 };

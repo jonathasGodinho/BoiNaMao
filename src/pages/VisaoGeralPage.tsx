@@ -1,126 +1,108 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { OverviewDashboard } from '../components/overview/OverviewDashboard';
-import { WelcomeHeader } from '../components/overview/WelcomeHeader';
-import { DetailDrawer, type DetailSection } from '../components/ui/DetailDrawer';
+import { Link } from 'react-router-dom';
+import { PerformanceCharts } from '../components/overview/PerformanceCharts';
 import { QuickActions } from '../components/overview/QuickActions';
-import { WeaningAlert } from '../components/overview/WeaningAlert';
-import { OverviewKpis } from '../components/overview/OverviewKpis';
-import { ActivityTable } from '../components/overview/ActivityTable';
+import { Badge } from '../components/ui/Badge';
+import { DataTable, Dupla, type Coluna } from '../components/ui/DataTable';
+import { FilterBar } from '../components/ui/FilterBar';
+import { Icon } from '../components/ui/Icon';
+import { KpiCards } from '../components/ui/KpiCards';
+import { PageHeader } from '../components/ui/PageHeader';
+import { useAppSettings } from '../hooks/useAppSettings';
 import { useAppToast } from '../hooks/useAppToast';
-import { useAppFilters } from '../hooks/useAppFilters';
-import { activityRecords, locationOptions, toastMessages, type ActivityRecord } from '../data/mockData';
-import { printReportPdf, recordsToReport, shareReportText } from '../utils/reports';
+import { useDadosFazenda } from '../hooks/useDadosFazenda';
+import { contarExemplos } from '../utils/dadosFazenda';
+import { atividadesRecentes, indicadoresInicio, prioridadesDeHoje, type Atividade } from '../utils/indicadores';
+import { dataBr } from '../utils/numeros';
+import { printReportPdf, shareReportText } from '../utils/reports';
 
-export interface VisaoGeralPageProps {
-  readonly preview?: boolean;
-}
+const ABAS = [
+  { id: 'todos', label: 'Tudo', icon: 'list_alt' },
+  { id: 'parto', label: 'Partos', icon: 'child_care' },
+  { id: 'pesagem', label: 'Pesagens', icon: 'scale' },
+  { id: 'saude', label: 'Saúde', icon: 'vaccines' },
+  { id: 'venda', label: 'Vendas', icon: 'sell' },
+] as const;
+
+const COLUNAS: readonly Coluna<Atividade>[] = [
+  { titulo: 'Registro', celula: (item) => <Dupla forte cima={item.titulo} baixo={item.brinco} /> },
+  { titulo: 'Data', celula: (item) => dataBr(item.data) },
+  { titulo: 'Valor', celula: (item) => item.valor },
+  { titulo: 'Detalhe', celula: (item) => item.detalhe || '—' },
+];
 
 export const VisaoGeralPage = () => {
-  const navigate = useNavigate();
+  const { settings } = useAppSettings();
   const { showToast } = useAppToast();
-  const { location, setLocation, matchesLocation } = useAppFilters();
-  const [detalhe, setDetalhe] = useState<ActivityRecord | null>(null);
+  const dados = useDadosFazenda();
+  const [aba, setAba] = useState('todos');
+  const [query, setQuery] = useState('');
+  const exemplos = useMemo(() => dados && contarExemplos(), [dados]);
+  const prioridades = useMemo(() => prioridadesDeHoje(dados), [dados]);
 
-  const handleAction = useCallback((id: string, message: string) => {
-    showToast('Ação Rápida', message, 'bolt');
-    if (id === 'parto') {
-      navigate('/cria-bezerros?acao=parto');
-    } else if (id === 'baixa') {
-      navigate('/mortalidade-saude?acao=baixa');
-    } else if (id === 'pesagem') {
-      navigate('/pesagens-engorda?acao=pesagem');
-    } else if (id === 'vaca') {
-      navigate('/vaca-leiteira?acao=cadastrar');
-    } else if (id === 'ordenha') {
-      navigate('/vaca-leiteira?acao=ordenha');
-    } else if (id === 'custo') {
-      window.dispatchEvent(new CustomEvent('boinamao:quick-action', { detail: 'custo' }));
-    }
-  }, [navigate, showToast]);
+  const atividades = useMemo(() => {
+    const termo = query.trim().toLowerCase();
+    return atividadesRecentes(dados).filter((item) => (aba === 'todos' || item.tipo === aba)
+      && (!termo || [item.brinco, item.titulo, item.valor, item.detalhe].some((texto) => texto.toLowerCase().includes(termo))));
+  }, [aba, dados, query]);
 
-  const atividades = useMemo(
-    () => activityRecords.filter((record) => matchesLocation(record.location)),
-    [matchesLocation],
-  );
+  const relatorio = useMemo(() => ({
+    title: 'Últimos registros da fazenda',
+    subtitle: `${atividades.length} registros`,
+    columns: ['Data', 'Registro', 'Animal', 'Valor', 'Detalhe'],
+    rows: atividades.map((item) => [dataBr(item.data), item.titulo, item.brinco, item.valor, item.detalhe]),
+  }), [atividades]);
 
-  const relatorioAtividades = useMemo(() => {
-    const report = recordsToReport(atividades);
-    return {
-      title: 'Relatório de Atividades do Rebanho',
-      eyebrow: 'CENTRAL DE MANEJO • SAFRA 2025/2026',
-      subtitle: 'Movimentações recentes de parição, pesagem, sanidade e manejo',
-      lines: [`${atividades.length} registros no filtro atual`, 'Origem: Visão Geral'],
-      columns: report.columns,
-      rows: report.rows,
-      filename: 'relatorio-atividades',
-    };
-  }, [atividades]);
-
-  const exportarAtividades = useCallback(() => {
-    printReportPdf(relatorioAtividades);
-    showToast(toastMessages.exportTitle, 'Relatório de atividades enviado para impressão/PDF.', 'picture_as_pdf');
-  }, [relatorioAtividades, showToast]);
-
-  const compartilharAtividades = useCallback(async () => {
-    const enviado = await shareReportText(relatorioAtividades);
-    showToast(
-      enviado ? 'Relatório compartilhado' : 'Compartilhamento indisponível',
-      enviado ? 'Resumo das atividades copiado/enviado.' : 'Use a opção de exportar PDF neste dispositivo.',
-      enviado ? 'share' : 'error',
-    );
-  }, [relatorioAtividades, showToast]);
-
-  const detalheSections = useMemo<readonly DetailSection[]>(() => detalhe ? [
-    {
-      title: 'Lançamento',
-      rows: [
-        { label: 'Identificação', value: `${detalhe.code} • ${detalhe.title}`, icon: 'badge' },
-        { label: 'Categoria', value: `${detalhe.category} • ${detalhe.breed}`, icon: 'pets' },
-        { label: 'Local', value: detalhe.location, icon: 'place' },
-        { label: 'Data', value: detalhe.date, icon: 'calendar_month' },
-      ],
-    },
-    {
-      title: 'Resultado',
-      rows: [
-        { label: 'Métrica', value: detalhe.metric, icon: 'monitor_weight' },
-        { label: 'Observação', value: detalhe.note, icon: 'notes' },
-        { label: 'Status', value: detalhe.status.label, icon: 'verified' },
-      ],
-    },
-  ] : [], [detalhe]);
+  const compartilhar = useCallback(async () => {
+    const enviado = await shareReportText(relatorio);
+    showToast(enviado ? 'Pronto para enviar' : 'Não foi possível compartilhar', enviado ? 'A lista foi compartilhada ou copiada.' : 'Use o botão PDF.', enviado ? 'share' : 'error');
+  }, [relatorio, showToast]);
 
   return (
-    <div className="flex flex-col w-full gap-space-lg">
-      <OverviewDashboard />
-      <WelcomeHeader
-        location={location}
-        onFilter={(value) => {
-          setLocation(value);
-          showToast('Filtro aplicado', `Localização selecionada: ${locationOptions.find((option) => option.value === value)?.label ?? value}`, 'filter_alt');
-        }}
-      />
-      <QuickActions onAction={handleAction} />
-      <WeaningAlert
-        onViewList={() => navigate('/cria-bezerros?aba=desmama')}
-        onSchedule={() => navigate('/alertas-desmama?acao=agendar')}
-      />
-      <OverviewKpis onCauses={() => navigate('/mortalidade-saude')} />
-      <ActivityTable
-        records={atividades}
-        onExport={exportarAtividades}
-        onShare={compartilharAtividades}
-        onSelect={(record: ActivityRecord) => setDetalhe(record)}
-      />
-      <DetailDrawer
-        open={Boolean(detalhe)}
-        title={detalhe ? `Registro ${detalhe.code}` : 'Registro'}
-        subtitle={detalhe?.subtitle}
-        icon="badge"
-        sections={detalheSections}
-        onClose={() => setDetalhe(null)}
-      />
+    <div className="flex w-full flex-col gap-space-md">
+      <PageHeader titulo={settings.farmName} descricao="Resumo da fazenda hoje." />
+      {exemplos > 0 && (
+        <p className="rounded-lg bg-tertiary-fixed px-space-md py-2.5 font-body-md text-body-md text-on-tertiary-fixed">
+          Há {exemplos} registros de exemplo nas contas. Para usar só os seus dados, apague os exemplos em <Link to="/configuracoes" className="font-semibold underline">Configurações</Link>.
+        </p>
+      )}
+      <QuickActions onAction={(id) => window.dispatchEvent(new CustomEvent('boinamao:quick-action', { detail: id }))} />
+      <KpiCards kpis={indicadoresInicio(dados)} />
+
+      <section className="card-surface p-space-md">
+        <h2 className="font-headline-sm text-headline-sm text-primary">Prioridades de hoje</h2>
+        {prioridades.length === 0 && <p className="mt-1 font-body-md text-body-md text-on-surface-variant">Nada pendente.</p>}
+        <div className="mt-space-sm grid gap-space-sm sm:grid-cols-2 xl:grid-cols-3">
+          {prioridades.map((item) => (
+            <Link key={item.para} to={item.para} data-prioridade={item.para} data-total={item.total} className="flex min-h-11 items-center gap-space-sm rounded-lg bg-surface-container-low p-space-sm hover:bg-surface-container">
+              <Badge tone={item.tom}>{item.total}</Badge>
+              <span className="min-w-0 flex-1 font-label-md text-label-md text-on-surface">{item.texto}</span>
+              <Icon name="arrow_forward" size={18} className="shrink-0 text-on-surface-variant" />
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <PerformanceCharts ordenhas={dados.ordenhas} pesagens={dados.pesagens} />
+
+      <section className="flex flex-col gap-space-sm">
+        <div className="flex flex-wrap items-center justify-between gap-space-sm">
+          <h2 className="font-headline-sm text-headline-sm text-primary">Últimos registros</h2>
+          <div className="flex gap-space-sm">
+            {[
+              { label: 'PDF', icon: 'picture_as_pdf', onClick: () => printReportPdf(relatorio) },
+              { label: 'Compartilhar', icon: 'share', onClick: compartilhar },
+            ].map((acao) => (
+              <button key={acao.label} type="button" onClick={acao.onClick} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-surface-container-lowest px-3.5 font-label-md text-label-md text-primary shadow-sm hover:bg-surface-container">
+                <Icon name={acao.icon} size={18} />
+                {acao.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <FilterBar tabs={ABAS} active={aba} onChange={setAba} query={query} onQuery={setQuery} placeholder="Buscar brinco ou registro" />
+        <DataTable itens={atividades} chave={(item) => item.id} colunas={COLUNAS} vazio="Nenhum registro neste filtro." nome={['registro', 'registros']} />
+      </section>
     </div>
   );
 };

@@ -1,0 +1,405 @@
+import { createClient } from '@supabase/supabase-js';
+import { brand, desmamaChecklist, profile } from '../data/mockData';
+import { CHAVES, gravar, gravarJuntos, ler } from './armazenamento';
+
+// Conta da fazenda e cópia dos lançamentos na internet. O aparelho continua sendo a primeira gravação:
+// tudo funciona sem sinal, e aqui só se compara o que mudou dos dois lados.
+
+// Endereço e chave pública: podem ficar no site. Quem protege os dados são as regras do banco (banco/001-inicio.sql).
+const ENDERECO = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || 'https://rhhrlzstcybptyhyvagg.supabase.co';
+const CHAVE_PUBLICA = (import.meta.env.VITE_SUPABASE_KEY as string | undefined) || 'sb_publishable_tsxEoM3enLDNiweWH6XNbw_9u8lbEHz';
+
+/** Com sinal fraco, um pedido preso não pode travar os próximos envios. */
+const LIMITE_DO_PEDIDO = 45000;
+const pedir: typeof fetch = async (endereco, opcoes) => {
+  const corte = new AbortController();
+  const relogio = window.setTimeout(() => corte.abort(), LIMITE_DO_PEDIDO);
+  opcoes?.signal?.addEventListener('abort', () => corte.abort());
+  try {
+    return await fetch(endereco, { ...opcoes, signal: corte.signal });
+  } finally {
+    window.clearTimeout(relogio);
+  }
+};
+
+export const nuvem = createClient(ENDERECO, CHAVE_PUBLICA, {
+  auth: { storageKey: 'boinamao-sessao', detectSessionInUrl: false },
+  global: { fetch: pedir },
+});
+
+const CHAVE_CONTA = 'boinamao-conta';
+/** Marca o uso sem conta: dados só neste aparelho. */
+export const CHAVE_SEM_CONTA = 'boinamao-sem-conta';
+const CHAVE_BASE = 'boinamao-nuvem-base';
+const CHAVE_COPIA = 'boinamao-copia-antes-da-conta';
+const CHAVE_CONFIGURACAO = 'boinamao-settings';
+const CHAVE_CADASTROS = 'boinamao-catalogs';
+export const CHAVE_HISTORICO = 'boinamao-offline-fila';
+export const EVENTO_CONTA = 'boinamao:conta';
+
+export interface Conta {
+  readonly usuario: string;
+  /** Nome escolhido pela pessoa para entrar. */
+  readonly login: string;
+  readonly nome: string;
+  readonly fazenda: string;
+  readonly nomeFazenda: string;
+}
+
+/** O que este aparelho e o banco tinham em comum na última conferência. */
+interface Base {
+  readonly fazenda: string;
+  readonly ultimaRevisao: number;
+  /** Até a primeira conferência terminar, o que já está no banco vale mais. */
+  readonly primeira?: boolean;
+  readonly resumos: Readonly<Record<string, Readonly<Record<string, string>>>>;
+}
+
+type Item = Readonly<Record<string, unknown>>;
+
+interface Lista {
+  readonly nome: string;
+  readonly chave: string;
+  readonly ler: (valor: unknown) => ReadonlyMap<string, unknown>;
+  /** Devolve o valor da lista com as mudanças; nulo apaga. */
+  readonly aplicar: (valor: unknown, mudancas: ReadonlyMap<string, unknown>) => unknown;
+}
+
+const itens = (valor: unknown): readonly Item[] => Array.isArray(valor) ? valor.filter((item): item is Item => typeof item === 'object' && item !== null) : [];
+
+/** Os exemplos nunca saem do aparelho. */
+const lista = (nome: string, chave: string, idDe: (item: Item) => string = (item) => String(item.id)): Lista => ({
+  nome,
+  chave,
+  ler: (valor) => new Map(itens(valor).filter((item) => !item.exemplo).map((item) => [idDe(item), item])),
+  aplicar: (valor, mudancas) => {
+    const atuais = itens(valor);
+    const existentes = new Set(atuais.filter((item) => !item.exemplo).map(idDe));
+    const novos = [...mudancas].flatMap(([id, dados]) => dados !== null && !existentes.has(id) ? [dados] : []);
+    return [...novos, ...atuais.flatMap((item) => {
+      const mudanca = item.exemplo ? undefined : mudancas.get(idDe(item));
+      return mudanca === null ? [] : [mudanca ?? item];
+    })];
+  },
+});
+
+const UNICO = 'unico';
+
+/** Valor guardado inteiro, como uma ficha só. */
+const ficha = (nome: string, chave: string, campos?: readonly string[]): Lista => {
+  const recortar = (valor: unknown): unknown => campos ? Object.fromEntries(campos.map((campo) => [campo, (valor as Item)[campo]])) : valor;
+  return {
+    nome,
+    chave,
+    ler: (valor) => valor === null ? new Map() : new Map([[UNICO, recortar(valor)]]),
+    aplicar: (valor, mudancas) => {
+      const novo = mudancas.get(UNICO);
+      if (novo === undefined || novo === null) return valor;
+      return campos ? { ...(valor as Item | null), ...(recortar(novo) as Item) } : novo;
+    },
+  };
+};
+
+const LISTAS: readonly Lista[] = [
+  lista('crias', CHAVES.crias),
+  lista('pesagens', CHAVES.pesagens),
+  lista('vacas', CHAVES.leite),
+  // Uma ordenha por dia: lançar o mesmo dia em dois aparelhos não conta em dobro.
+  lista('ordenhas', CHAVES.ordenhas, (item) => String(item.date)),
+  lista('saude', CHAVES.saude),
+  lista('protocolos', CHAVES.protocolos),
+  lista('custos', CHAVES.custos),
+  lista('vendas', CHAVES.vendas),
+  lista('animais', CHAVES.animais),
+  lista('lotes', CHAVES.lotes),
+  lista('agendamentos', CHAVES.agendamentos, (item) => `${String(item.tag)}|${String(item.date)}|${String(item.time)}`),
+  ficha('abates', CHAVES.abatesAgendados),
+  ficha('checklist', CHAVES.checklist),
+  ficha('cadastros', CHAVE_CADASTROS),
+  ficha('configuracao', CHAVE_CONFIGURACAO, ['farmName', 'veterinarianName']),
+];
+
+const DE_REGISTROS = LISTAS.slice(0, 11);
+const CHAVES_DE_LISTAS: ReadonlySet<string> = new Set(LISTAS.map((item) => item.chave));
+export const ehChaveDaNuvem = (chave: string): boolean => CHAVES_DE_LISTAS.has(chave);
+
+/** Texto igual para conteúdo igual, mesmo que o banco devolva os campos em outra ordem. */
+const textoFixo = (valor: unknown): string => {
+  if (Array.isArray(valor)) return `[${valor.map((item) => textoFixo(item ?? null)).join()}]`;
+  if (typeof valor === 'object' && valor !== null) {
+    return `{${Object.entries(valor).filter(([, conteudo]) => conteudo !== undefined).sort(([a], [b]) => a < b ? -1 : 1)
+      .map(([campo, conteudo]) => `${JSON.stringify(campo)}:${textoFixo(conteudo)}`).join()}}`;
+  }
+  return JSON.stringify(valor);
+};
+
+/** Resumo curto do conteúdo, para não guardar os dados duas vezes no aparelho. */
+const resumir = (valor: unknown): string => {
+  const texto = textoFixo(valor);
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let posicao = 0; posicao < texto.length; posicao += 1) {
+    const codigo = texto.charCodeAt(posicao);
+    a = Math.imul(a ^ codigo, 2654435761);
+    b = Math.imul(b ^ codigo, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return `${(b >>> 0).toString(36)}-${(a >>> 0).toString(36)}`;
+};
+
+export const lerConta = (): Conta | null => ler<Conta | null>(CHAVE_CONTA, null);
+const lerBase = (): Base | null => ler<Base | null>(CHAVE_BASE, null);
+
+const guardarConta = (conta: Conta | null): void => {
+  // Quem tem conta não volta para o uso sem conta se o acesso cair.
+  window.localStorage.removeItem(CHAVE_SEM_CONTA);
+  if (conta) window.localStorage.setItem(CHAVE_CONTA, JSON.stringify(conta));
+  else window.localStorage.removeItem(CHAVE_CONTA);
+  window.dispatchEvent(new CustomEvent(EVENTO_CONTA));
+};
+
+interface Mudanca {
+  readonly lista: string;
+  readonly id: string;
+  readonly dados: unknown;
+  readonly apagado: boolean;
+  readonly resumo: string | null;
+}
+
+/** O que foi lançado, corrigido ou apagado aqui e ainda não chegou ao banco. */
+const mudancasDaqui = (base: Base): readonly Mudanca[] => LISTAS.flatMap((item) => {
+  const valor = ler<unknown>(item.chave, null);
+  // Lista que sumiu do aparelho não é lista apagada pela pessoa.
+  if (valor === null) return [];
+  const daqui = item.ler(valor);
+  const conhecidos = base.resumos[item.nome] ?? {};
+  return [
+    ...[...daqui].flatMap(([id, dados]): readonly Mudanca[] => {
+      const resumo = resumir(dados);
+      return conhecidos[id] === resumo ? [] : [{ lista: item.nome, id, dados, apagado: false, resumo }];
+    }),
+    ...Object.keys(conhecidos).filter((id) => !daqui.has(id)).map((id): Mudanca => ({ lista: item.nome, id, dados: {}, apagado: true, resumo: null })),
+  ];
+});
+
+export const contarPendentes = (): number => {
+  const base = lerBase();
+  return base ? mudancasDaqui(base).length : 0;
+};
+
+const comResumos = (base: Base, novos: readonly { readonly lista: string; readonly id: string; readonly resumo: string | null }[]): Base => {
+  const resumos: Record<string, Record<string, string>> = Object.fromEntries(Object.entries(base.resumos).map(([nome, valor]) => [nome, { ...valor }]));
+  novos.forEach((item) => {
+    const daLista = resumos[item.lista] ??= {};
+    if (item.resumo === null) delete daLista[item.id];
+    else daLista[item.id] = item.resumo;
+  });
+  return { ...base, resumos };
+};
+
+const guardarBase = (base: Base): void => window.localStorage.setItem(CHAVE_BASE, JSON.stringify(base));
+
+interface Linha {
+  readonly lista: string;
+  readonly id: string;
+  readonly dados: unknown;
+  readonly apagado: boolean;
+  readonly revisao: number;
+}
+
+const POR_PAGINA = 1000;
+const POR_ENVIO = 200;
+/** Relê um pouco do que já viu: dois aparelhos gravando juntos podem chegar fora de ordem. */
+const SOBREPOSICAO = 200;
+
+const buscarMudancas = async (fazenda: string, desde: number): Promise<readonly Linha[]> => {
+  const linhas: Linha[] = [];
+  let ultima = Math.max(0, desde - SOBREPOSICAO);
+  for (;;) {
+    const { data, error } = await nuvem.from('registros').select('lista,id,dados,apagado,revisao')
+      .eq('fazenda_id', fazenda).gt('revisao', ultima).order('revisao').limit(POR_PAGINA);
+    if (error) throw error;
+    const pagina = data as readonly Linha[];
+    linhas.push(...pagina);
+    if (pagina.length < POR_PAGINA) return linhas;
+    ultima = pagina[pagina.length - 1].revisao;
+  }
+};
+
+/** Junta o que veio do banco. Se o mesmo registro mudou dos dois lados, vale o deste aparelho, que é enviado em seguida. */
+const juntar = (base: Base, linhas: readonly Linha[]): Base => {
+  const gravacoes: (readonly [string, unknown])[] = [];
+  const novos: { lista: string; id: string; resumo: string | null }[] = [];
+  LISTAS.forEach((item) => {
+    const vindas = linhas.filter((linha) => linha.lista === item.nome);
+    if (vindas.length === 0) return;
+    const valor = ler<unknown>(item.chave, null);
+    const daqui = item.ler(valor);
+    const conhecidos = base.resumos[item.nome] ?? {};
+    const mudancas = new Map<string, unknown>();
+    vindas.forEach((linha) => {
+      const deLa = linha.apagado ? null : resumir(linha.dados);
+      const meu = daqui.has(linha.id) ? resumir(daqui.get(linha.id)) : null;
+      const mudouAqui = meu !== (conhecidos[linha.id] ?? null);
+      // Apagado aqui e corrigido lá: fica o corrigido, para ninguém perder lançamento.
+      const ficaODeLa = !mudouAqui || (meu === null && deLa !== conhecidos[linha.id]) || (base.primeira && conhecidos[linha.id] === undefined && deLa !== null);
+      if (deLa !== meu && ficaODeLa) mudancas.set(linha.id, linha.apagado ? null : linha.dados);
+      novos.push({ lista: item.nome, id: linha.id, resumo: deLa });
+    });
+    if (mudancas.size > 0) gravacoes.push([item.chave, item.aplicar(valor, mudancas)]);
+  });
+  if (gravacoes.length > 0 && !gravarJuntos(gravacoes)) throw new Error('SEM_ESPACO');
+  return {
+    ...comResumos(base, novos),
+    ultimaRevisao: linhas.reduce((maior, linha) => Math.max(maior, linha.revisao), base.ultimaRevisao),
+  };
+};
+
+const daMesmaConta = (fazenda: string): Base | null => {
+  const base = lerBase();
+  return base?.fazenda === fazenda ? base : null;
+};
+
+const conferir = async (fazenda: string): Promise<void> => {
+  const antes = daMesmaConta(fazenda);
+  if (!antes) return;
+  const linhas = await buscarMudancas(fazenda, antes.ultimaRevisao);
+  // A pessoa pode ter saído, ou lançado algo, enquanto a resposta vinha.
+  const atual = daMesmaConta(fazenda);
+  if (!atual) return;
+  const junto = juntar(atual, linhas);
+  guardarBase(junto);
+  const enviar = mudancasDaqui(junto);
+  for (let inicio = 0; inicio < enviar.length; inicio += POR_ENVIO) {
+    const parte = enviar.slice(inicio, inicio + POR_ENVIO);
+    const { error } = await nuvem.from('registros').upsert(
+      parte.map(({ lista: nome, id, dados, apagado }) => ({ fazenda_id: fazenda, lista: nome, id, dados, apagado })),
+      { onConflict: 'fazenda_id,lista,id' },
+    );
+    if (error) throw error;
+    const base = daMesmaConta(fazenda);
+    if (!base) return;
+    guardarBase(comResumos(base, parte));
+  }
+  const fim = daMesmaConta(fazenda);
+  if (fim?.primeira) guardarBase({ ...fim, primeira: undefined });
+};
+
+/** Busca o que os outros lançaram e envia o que foi lançado aqui. Uma aba por vez. */
+export const sincronizar = async (fazenda: string): Promise<void> => {
+  if ('locks' in navigator) await navigator.locks.request('boinamao-nuvem', () => conferir(fazenda));
+  else await conferir(fazenda);
+};
+
+/** Cada pessoa entra com um nome de usuário. O Supabase exige um endereço, então o nome ganha este final por dentro. O banco usa o mesmo. */
+const FINAL_DO_USUARIO = '@boinamao.jgsistemas.dev.br';
+/** "João Silva" e "joao.silva" são o mesmo usuário. */
+const enderecoDoUsuario = (usuario: string): string => {
+  const nome = usuario.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '.');
+  return nome.includes('@') ? nome : `${nome}${FINAL_DO_USUARIO}`;
+};
+
+/** Texto para a pessoa, a partir do erro técnico. */
+export const textoDoErro = (erro: unknown): string => {
+  const { message = '', code = '', status } = (erro ?? {}) as { message?: string; code?: string; status?: number };
+  if (message === 'SEM_ESPACO') return 'O aparelho está sem espaço para guardar os dados. Libere espaço e tente de novo.';
+  if (code === 'invalid_credentials') return 'Usuário ou senha errados.';
+  if (code === 'email_not_confirmed') return 'Este usuário ainda não foi liberado. Fale com quem instalou o sistema.';
+  if (status === 429 || code.startsWith('over_')) return 'Muitas tentativas seguidas. Espere alguns minutos.';
+  if (code === 'weak_password') return 'Use uma senha mais forte, com letras e números.';
+  if (code === 'same_password') return 'A senha nova precisa ser diferente da atual.';
+  if (code === '42501') return 'Esta conta não tem permissão nesta fazenda.';
+  if (!navigator.onLine || /fetch|network|load failed|timeout|abort/i.test(message)) return 'Sem conexão com a internet. Tente de novo quando o sinal voltar.';
+  return 'Não foi possível falar com o servidor. Tente de novo em alguns minutos.';
+};
+
+/** Confere usuário e senha e descobre a fazenda da pessoa. Ainda não mexe nos dados do aparelho. */
+export const autenticar = async (usuario: string, senha: string): Promise<Conta> => {
+  const { data, error } = await nuvem.auth.signInWithPassword({ email: enderecoDoUsuario(usuario), password: senha });
+  if (error) throw new Error(textoDoErro(error));
+  const membro = await nuvem.from('membros').select('fazenda_id,nome,fazendas(nome)').eq('usuario', data.user.id).maybeSingle();
+  if (membro.error) throw new Error(textoDoErro(membro.error));
+  if (!membro.data) {
+    await nuvem.auth.signOut({ scope: 'local' });
+    throw new Error('Sua conta ainda não foi ligada a uma fazenda. Fale com quem instalou o sistema.');
+  }
+  const { fazenda_id: fazenda, nome, fazendas } = membro.data as unknown as { fazenda_id: string; nome: string; fazendas: { nome: string } };
+  return { usuario: data.user.id, login: (data.user.email ?? usuario.trim()).replace(FINAL_DO_USUARIO, ''), nome, fazenda, nomeFazenda: fazendas.nome };
+};
+
+/** Lançamentos feitos neste aparelho antes de ele ter conta. */
+export const lancamentosSemConta = (): number => lerBase()
+  ? 0
+  : DE_REGISTROS.reduce((total, item) => total + item.ler(ler<unknown>(item.chave, null)).size, 0);
+
+const guardarCopia = (nome: string): void => {
+  const valores = LISTAS.flatMap((item) => {
+    const valor = ler<unknown>(item.chave, null);
+    return valor === null ? [] : [[item.chave, valor] as const];
+  });
+  if (valores.length > 0 && !gravar(nome, Object.fromEntries(valores))) throw new Error(textoDoErro(new Error('SEM_ESPACO')));
+};
+
+const COMUNS = LISTAS.filter((item) => item.chave !== CHAVE_CONFIGURACAO && item.chave !== CHAVE_CADASTROS);
+const vazia = (item: Lista): readonly unknown[] => item.chave === CHAVES.checklist ? desmamaChecklist.map(() => false) : [];
+const limparListas = (): void => COMUNS.forEach((item) => { gravar(item.chave, vazia(item)); });
+
+/** Liga o aparelho à fazenda: tira os exemplos, busca os dados dela e, se a pessoa quiser, envia os que já estavam aqui. */
+export const conectar = async (conta: Conta, enviarDoAparelho: boolean): Promise<void> => {
+  const base = lerBase();
+  if (base?.fazenda !== conta.fazenda) {
+    if (base) {
+      // Outra fazenda usou este aparelho: o que ela não enviou fica guardado à parte.
+      if (contarPendentes() > 0) guardarCopia(`boinamao-copia-${base.fazenda}`);
+      window.localStorage.removeItem(CHAVE_HISTORICO);
+      limparListas();
+    } else {
+      guardarCopia(CHAVE_COPIA);
+      if (enviarDoAparelho) {
+        DE_REGISTROS.forEach((item) => gravar(item.chave, itens(ler<unknown>(item.chave, [])).filter((registro) => !registro.exemplo)));
+        gravar(CHAVES.abatesAgendados, ler<readonly string[]>(CHAVES.abatesAgendados, []));
+        gravar(CHAVES.checklist, ler(CHAVES.checklist, desmamaChecklist.map(() => false)));
+      } else limparListas();
+    }
+    const ajustes = ler<Item>(CHAVE_CONFIGURACAO, {});
+    gravar(CHAVE_CONFIGURACAO, {
+      ...ajustes,
+      ...(base || !ajustes.farmName || ajustes.farmName === brand.farm ? { farmName: conta.nomeFazenda } : {}),
+      ...(base || !ajustes.userName || ajustes.userName === profile.name ? { userName: conta.nome } : {}),
+    });
+    guardarBase({ fazenda: conta.fazenda, ultimaRevisao: 0, primeira: true, resumos: {} });
+  }
+  try {
+    await sincronizar(conta.fazenda);
+  } catch (erro) {
+    throw new Error(textoDoErro(erro));
+  }
+  guardarConta(conta);
+};
+
+/** Sai da conta. Com tudo enviado, os dados da fazenda saem do aparelho; senão, esperam a próxima entrada. */
+export const desconectar = async (): Promise<void> => {
+  const limpar = contarPendentes() === 0;
+  const base = lerBase();
+  guardarConta(null);
+  if (limpar && base) {
+    [...LISTAS.map((item) => item.chave), CHAVE_BASE, CHAVE_HISTORICO, 'boinamao-last-sync'].forEach((chave) => window.localStorage.removeItem(chave));
+  }
+  await nuvem.auth.signOut({ scope: 'local' }).catch(() => undefined);
+};
+
+/** A senha mudou em outro lugar ou o acesso foi retirado: pede para entrar de novo, sem mexer nos dados. */
+nuvem.auth.onAuthStateChange((evento) => {
+  if (evento === 'SIGNED_OUT' && lerConta()) guardarConta(null);
+});
+
+/** Na abertura: lista que sumiu ou estragou no aparelho é buscada de novo no banco, e não tratada como apagada. */
+export const protegerListas = (): void => {
+  const base = lerBase();
+  if (!base) return;
+  const perdidas = COMUNS.filter((item) => ler<unknown>(item.chave, null) === null);
+  if (perdidas.length === 0) return;
+  guardarBase({ ...base, ultimaRevisao: 0, primeira: true, resumos: Object.fromEntries(Object.entries(base.resumos).filter(([nome]) => !perdidas.some((item) => item.nome === nome))) });
+  perdidas.forEach((item) => window.localStorage.setItem(item.chave, JSON.stringify(vazia(item))));
+};

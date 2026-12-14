@@ -81,7 +81,7 @@ export const CatalogSelect = ({ label, value, options, addLabel, newTitle, newPl
             <button type="button" onClick={() => setAberto(false)} className="flex-1 py-2 rounded-lg bg-surface-container-lowest text-on-surface-variant font-label-sm text-label-sm hover:bg-surface-container">
               Cancelar
             </button>
-            <button type="submit" className="flex-1 py-2 rounded-lg bg-primary text-on-primary font-label-sm text-label-sm hover:bg-primary-container">
+            <button type="submit" className="flex-1 py-2 rounded-lg bg-primary text-on-primary font-label-sm text-label-sm hover:bg-primary/90">
               Adicionar
             </button>
           </div>

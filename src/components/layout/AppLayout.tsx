@@ -1,42 +1,63 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { AbasDaArea } from './AbasDaArea';
 import { AppSidebar } from './AppSidebar';
 import { MobileBottomNav } from './MobileBottomNav';
 import { TopBar } from './TopBar';
-import { CustoRapidoDrawer, type CustoRapidoPayload } from './CustoRapidoDrawer';
+import { CustoRapidoDrawer } from './CustoRapidoDrawer';
+import { FichaAnimalDrawer } from '../animais/FichaAnimalDrawer';
 import { Toast } from '../ui/Toast';
-import { Icon } from '../ui/Icon';
 import { useTheme } from '../../hooks/useTheme';
-import { useAppFilters } from '../../hooks/useAppFilters';
 import { useAppToast } from '../../hooks/useAppToast';
-import { useRegistroOffline } from '../../hooks/useOfflineSync';
+import { useDadosFazenda } from '../../hooks/useDadosFazenda';
+import { useOfflineSync, useRegistroOffline } from '../../hooks/useOfflineSync';
 import { usePersistentState } from '../../hooks/usePersistentState';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
 import { useAuth } from '../../hooks/useAuth';
+import { custosIniciais, textoDestino, type CustoItem } from '../../data/financeiro';
+import { CHAVES } from '../../utils/armazenamento';
+import { montarCusto } from '../../utils/custos';
+import { resumoCrias } from '../../utils/indicadores';
+import { contarPendentes } from '../../utils/nuvem';
+import { dataBr, moeda, plural } from '../../utils/numeros';
+import { conferirBrinco } from '../../utils/rebanho';
+import { nomesDeLotes } from '../../utils/resultados';
 
-export interface AppLayoutProps {
-  readonly children?: never;
-}
 
 const QUICK_ROUTES: Readonly<Record<string, string>> = {
   parto: '/cria-bezerros?acao=parto',
   pesagem: '/pesagens-engorda?acao=pesagem',
   baixa: '/mortalidade-saude?acao=baixa',
   vaca: '/vaca-leiteira?acao=cadastrar',
+  animal: '/rebanho?acao=cadastrar',
+  vacina: '/mortalidade-saude?acao=vacina',
   ordenha: '/vaca-leiteira?acao=ordenha',
 };
 
 export const AppLayout = () => {
   const { dark, toggle } = useTheme();
-  const { sair } = useAuth();
-  const { setHarvest } = useAppFilters();
+  const { conta, sair } = useAuth();
+  const { enviarAgora, pendentes } = useOfflineSync();
+  const sairDoSistema = async () => {
+    if (conta && pendentes > 0) {
+      showToast('Enviando...', 'Guardando o que falta antes de sair.', 'cloud_sync');
+      // Sem resposta do servidor, pergunta logo em vez de deixar a pessoa esperando.
+      await Promise.race([enviarAgora(), new Promise((pronto) => window.setTimeout(pronto, 4000))]);
+      const restam = contarPendentes();
+      if (restam > 0 && !window.confirm(`${plural(restam, 'registro ainda não foi enviado', 'registros ainda não foram enviados')}. Eles ficam guardados neste aparelho até você entrar de novo. Sair mesmo assim?`)) return;
+    }
+    await sair();
+  };
   const { toast, showToast, hideToast } = useAppToast();
   const registrar = useRegistroOffline();
   const navigate = useNavigate();
   const location = useLocation();
+  const dados = useDadosFazenda();
+  const lotes = useMemo(() => nomesDeLotes(dados), [dados]);
+  const [ficha, setFicha] = useState<string | null>(null);
   const [costOpen, setCostOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [ultimoCusto, setUltimoCusto] = usePersistentState<CustoRapidoPayload | null>('boinamao-ultimo-custo', null);
+  const [, setCustos] = usePersistentState<readonly CustoItem[]>(CHAVES.custos, custosIniciais);
 
   const handleQuickAction = useCallback((id: string) => {
     const route = QUICK_ROUTES[id];
@@ -54,12 +75,15 @@ export const AppLayout = () => {
     C: () => handleQuickAction('custo'),
     L: () => handleQuickAction('ordenha'),
     V: () => handleQuickAction('vaca'),
+    A: () => handleQuickAction('animal'),
+    S: () => handleQuickAction('vacina'),
   }), [handleQuickAction]);
 
   useKeyboardShortcuts({ shortcuts });
 
   useEffect(() => {
     setSidebarOpen(false);
+    setFicha(null);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -88,49 +112,47 @@ export const AppLayout = () => {
 
   return (
     <div className="min-h-screen bg-surface">
-      <AppSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} onLogout={sair} />
+      <AppSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} onLogout={() => void sairDoSistema()} />
       <div className="flex flex-col min-h-screen lg:pl-72">
         <TopBar
+          dados={dados}
+          onAnimal={setFicha}
           dark={dark}
           onThemeToggle={toggle}
           onQuickAction={handleQuickAction}
-          onHarvestChange={setHarvest}
           onMenuOpen={() => setSidebarOpen(true)}
-          onLogout={sair}
         />
         <main className="w-full flex-1 bg-surface px-space-md pb-20 pt-16 sm:px-space-lg lg:px-space-xl lg:pb-0">
           <div className="flex flex-col w-full pb-space-2xl pt-space-md lg:pt-space-lg">
-            {ultimoCusto && (
-              <div className="mb-space-md flex flex-wrap items-center gap-space-sm px-space-md py-2.5 rounded-lg bg-secondary-fixed/50 text-on-secondary-fixed-variant">
-                <Icon name="receipt_long" size={18} />
-                <span className="font-label-md text-label-md font-semibold">Último custo registrado:</span>
-                <span className="font-body-sm text-body-sm">{ultimoCusto.description || ultimoCusto.category} • {ultimoCusto.lot}</span>
-                <span className="font-code-tabular font-bold text-primary sm:ml-auto">R$ {ultimoCusto.value}</span>
-              </div>
-            )}
+            <AbasDaArea avisos={{ '/alertas-desmama': resumoCrias(dados.crias).fila.length }} />
             <Outlet />
           </div>
         </main>
       </div>
       <MobileBottomNav onMore={() => setSidebarOpen(true)} />
+      <FichaAnimalDrawer dados={dados} brinco={ficha} onClose={() => setFicha(null)} />
       <Toast visible={toast.visible} title={toast.title} message={toast.message} icon={toast.icon} onClose={hideToast} />
       <CustoRapidoDrawer
         open={costOpen}
+        lotes={lotes}
+        ajudaBrinco={(brinco) => { const { ajuda, erro } = conferirBrinco(dados, brinco); return erro || ajuda; }}
         onClose={() => setCostOpen(false)}
         onSave={(payload) => {
-          setUltimoCusto(payload);
+          const custo: CustoItem = { id: `c-${Date.now()}`, ...montarCusto(dados, lotes, payload) };
+          const { value: valor } = custo;
+          const paraQuem = textoDestino(custo);
           setCostOpen(false);
-          window.dispatchEvent(new CustomEvent('boinamao:custo-registrado', { detail: payload }));
-          const pendente = registrar({
-            modulo: 'Custos & Vendas',
-            titulo: 'Custo rápido lançado',
-            detalhe: `${payload.description || payload.category} • ${payload.lot} • R$ ${payload.value}`,
+          setCustos((current) => [custo, ...current]);
+          registrar({
+            modulo: 'Dinheiro',
+            titulo: 'Custo lançado',
+            detalhe: `${payload.description || payload.category} • ${paraQuem} • ${moeda(valor)}`,
             icone: 'receipt_long',
             payload,
           });
           showToast(
-            'Custo Lançado!',
-            `${payload.description || payload.category} • ${payload.lot} • R$ ${payload.value} em ${payload.date}${payload.recurring ? ' • recorrente 30 dias' : ''}.${pendente ? ' Pendente de sincronização.' : ''}`,
+            'Custo salvo',
+            `${payload.description || payload.category} • ${paraQuem} • ${moeda(valor)} em ${dataBr(payload.date)}. Salvo neste aparelho.`,
             'receipt_long',
           );
         }}

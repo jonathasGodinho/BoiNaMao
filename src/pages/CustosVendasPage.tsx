@@ -1,316 +1,215 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type FormEvent } from 'react';
+import { DataTable, Dupla, type Coluna } from '../components/ui/DataTable';
 import { Icon } from '../components/ui/Icon';
-import { type CustoRapidoPayload } from '../components/layout/CustoRapidoDrawer';
-import { type FechamentoSimulacao } from '../data/mockData';
-import { printReportPdf, recordsToReport } from '../utils/reports';
+import { CustoRapidoDrawer, type CustoRapidoPayload } from '../components/layout/CustoRapidoDrawer';
+import { KpiCards } from '../components/ui/KpiCards';
+import { PageHeader } from '../components/ui/PageHeader';
+import { CorrigirVendaDrawer } from '../components/vendas/CorrigirVendaDrawer';
+import { VendaLoteDrawer } from '../components/vendas/VendaLoteDrawer';
+import { custosIniciais, textoDestino, textoQuantidade, vendasIniciais, type CustoItem, type VendaItem } from '../data/financeiro';
+import { useAcaoUrl } from '../hooks/useAcaoUrl';
+import { useAppToast } from '../hooks/useAppToast';
+import { useDadosFazenda } from '../hooks/useDadosFazenda';
+import { useRegistroOffline } from '../hooks/useOfflineSync';
+import { usePersistentState } from '../hooks/usePersistentState';
+import { useVendaLote } from '../hooks/useVendaLote';
+import { CHAVES } from '../utils/armazenamento';
+import { montarCusto } from '../utils/custos';
+import { ARROBAS_MAXIMAS } from '../utils/limites';
+import { indicadoresFinanceiros, resumoFinanceiro } from '../utils/indicadores';
+import { dataBr, formatar, hojeIso, moeda, numeroBr } from '../utils/numeros';
+import { normalizarBrinco } from '../utils/pesagem';
+import { nomesDeLotes } from '../utils/resultados';
+import { comBrinco, conferirBrinco, localizarAnimal } from '../utils/rebanho';
+import { printReportPdf } from '../utils/reports';
 
-export interface CustosVendasPageProps {
-  readonly preview?: boolean;
-}
+const CAMPO = 'min-w-0 rounded-lg bg-surface-container-low px-3 py-2.5 font-body-md text-body-md text-on-surface outline-none placeholder:text-on-surface-variant focus:ring-2 focus:ring-primary';
+const ROTULO = 'flex min-w-0 flex-col gap-1 font-label-sm text-label-sm text-on-surface-variant';
 
-interface CustoItem {
-  readonly id: string;
-  readonly date: string;
-  readonly category: string;
-  readonly lot: string;
-  readonly description: string;
-  readonly value: number;
-  readonly recurring: boolean;
-}
-
-interface VendaItem {
-  readonly id: string;
-  readonly date: string;
-  readonly animal: string;
-  readonly buyer: string;
-  readonly arrobas: number;
-  readonly price: number;
-  readonly total: number;
-}
-
-const custosIniciais: readonly CustoItem[] = [
-  { id: 'c1', date: '2026-05-18', category: 'Nutrição', lot: 'Confinamento B3', description: 'Ração 18% proteína', value: 12480, recurring: true },
-  { id: 'c2', date: '2026-05-17', category: 'Sanidade', lot: 'Pasto 04', description: 'Vacinação antiaftosa', value: 2360, recurring: false },
-  { id: 'c3', date: '2026-05-15', category: 'Mão de obra', lot: 'Fazenda Sede', description: 'Diária curral leiteiro', value: 980, recurring: true },
+const VENDAS: readonly Coluna<VendaItem>[] = [
+  { titulo: 'Animal', celula: (venda) => <Dupla forte cima={venda.animal} baixo={venda.buyer} /> },
+  { titulo: 'Data', celula: (venda) => dataBr(venda.date) },
+  { titulo: 'Quantidade', celula: (venda) => <Dupla cima={textoQuantidade(venda)} baixo={`${moeda(venda.price)} por ${venda.porCabeca ? 'cabeça' : '@'}`} /> },
+  { titulo: 'Total', celula: (venda) => <span className="font-semibold tabular-nums">{moeda(venda.total)}</span> },
 ];
 
-const vendasIniciais: readonly VendaItem[] = [
-  { id: 'v1', date: '2026-05-16', animal: '#3188', buyer: 'Frigorífico Vale Verde', arrobas: 18.5, price: 315, total: 5827.5 },
-  { id: 'v2', date: '2026-05-12', animal: '#3176', buyer: 'Frigorífico Vale Verde', arrobas: 17.2, price: 315, total: 5418 },
-  { id: 'v3', date: '2026-05-08', animal: '#3140', buyer: 'Atacado Regional', arrobas: 20.1, price: 322, total: 6472.2 },
+const CUSTOS: readonly Coluna<CustoItem>[] = [
+  { titulo: 'Custo', celula: (custo) => <Dupla forte cima={custo.description} baixo={custo.notes ? `${custo.category} • ${custo.notes}` : custo.category} /> },
+  { titulo: 'Data', celula: (custo) => dataBr(custo.date) },
+  { titulo: 'Lote ou animal', celula: textoDestino },
+  { titulo: 'Valor', celula: (custo) => <span className="font-semibold tabular-nums">{moeda(custo.value)}</span> },
 ];
-
-const moeda = (valor: number): string => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const dataBr = (iso: string): string => {
-  const [ano, mes, dia] = iso.split('-');
-  return `${dia}/${mes}/${ano}`;
-};
-const numero = (valor: string): number => Number(valor.replace(/[^\d,-]/g, '').replace(',', '.')) || 0;
-
-const vendaDoFechamento = (simulacao: FechamentoSimulacao): VendaItem => ({
-  id: 'v-lote-fechado',
-  date: '2026-05-19',
-  animal: `Lote #14 (${simulacao.animals} cab.)`,
-  buyer: simulacao.frigorifico,
-  arrobas: simulacao.totalArrobas,
-  price: simulacao.price,
-  total: simulacao.revenue,
-});
-
-const carregarVendas = (): readonly VendaItem[] => {
-  try {
-    const bruto = window.localStorage.getItem('boinamao-fechamento-lote');
-    if (!bruto) return vendasIniciais;
-    const simulacao = JSON.parse(bruto) as FechamentoSimulacao;
-    if (!simulacao || typeof simulacao.totalArrobas !== 'number') return vendasIniciais;
-    return [vendaDoFechamento(simulacao), ...vendasIniciais];
-  } catch {
-    return vendasIniciais;
-  }
-};
 
 export const CustosVendasPage = () => {
-  const [custos, setCustos] = useState<readonly CustoItem[]>(custosIniciais);
-  const [vendas, setVendas] = useState<readonly VendaItem[]>(carregarVendas);
+  const { showToast } = useAppToast();
+  const registrar = useRegistroOffline();
+  const dados = useDadosFazenda();
+  const vendaLote = useVendaLote();
+  const [, setCustos] = usePersistentState<readonly CustoItem[]>(CHAVES.custos, custosIniciais);
+  const [, setVendas] = usePersistentState<readonly VendaItem[]>(CHAVES.vendas, vendasIniciais);
   const [animal, setAnimal] = useState('');
-  const [buyer, setBuyer] = useState('Frigorífico Vale Verde');
-  const [arrobas, setArrobas] = useState('18,0');
-  const [price, setPrice] = useState('315,00');
-  const [date, setDate] = useState('2026-05-19');
+  const [buyer, setBuyer] = useState('');
+  const [arrobas, setArrobas] = useState('');
+  const [price, setPrice] = useState('');
+  const [date, setDate] = useState(hojeIso);
+  const [vendaErrada, setVendaErrada] = useState<VendaItem | null>(null);
+  const [custoErrado, setCustoErrado] = useState<CustoItem | null>(null);
 
-  useEffect(() => {
-    const listener = (event: Event) => {
-      const payload = (event as CustomEvent<CustoRapidoPayload>).detail;
-      if (!payload) return;
-      setCustos((current) => [{
-        id: `c-${Date.now()}`,
-        date: payload.date,
-        category: payload.category,
-        lot: payload.lot,
-        description: payload.description || 'Custo rápido',
-        value: numero(payload.value),
-        recurring: payload.recurring,
-      }, ...current]);
-    };
-    window.addEventListener('boinamao:custo-registrado', listener);
-    return () => window.removeEventListener('boinamao:custo-registrado', listener);
-  }, []);
+  useAcaoUrl((parametros) => {
+    if (parametros.get('acao') !== 'lote') return;
+    setVendaErrada(null);
+    setCustoErrado(null);
+    vendaLote.abrir(parametros.getAll('brinco'));
+  });
 
-  useEffect(() => {
-    const listener = (event: Event) => {
-      const simulacao = (event as CustomEvent<FechamentoSimulacao>).detail;
-      if (!simulacao) return;
-      setVendas((current) => [vendaDoFechamento(simulacao), ...current.filter((venda) => venda.id !== 'v-lote-fechado')]);
-    };
-    window.addEventListener('boinamao:lote-fechado', listener);
-    return () => window.removeEventListener('boinamao:lote-fechado', listener);
-  }, []);
+  const custos = useMemo(() => [...dados.custos].sort((a, b) => b.date.localeCompare(a.date)), [dados.custos]);
+  const vendas = useMemo(() => [...dados.vendas].sort((a, b) => b.date.localeCompare(a.date)), [dados.vendas]);
+  const lotes = useMemo(() => nomesDeLotes(dados), [dados]);
+  const numeroArrobas = numeroBr(arrobas) ?? 0;
+  const conferido = conferirBrinco(dados, animal);
+  const erro = conferido.erro || (numeroArrobas > ARROBAS_MAXIMAS ? `${formatar(numeroArrobas, 1)} arrobas é demais para um animal. Confira se faltou a vírgula.` : '');
+  const { ajuda } = conferido;
+  const tratando = dados.atendimentos.get(normalizarBrinco(animal));
+  const numeroPreco = numeroBr(price) ?? 0;
+  const total = numeroArrobas * numeroPreco;
+  const pronta = animal.trim() !== '' && !erro && numeroArrobas > 0 && numeroPreco > 0 && date !== '';
 
-  const totalCustos = useMemo(() => custos.reduce((soma, item) => soma + item.value, 0), [custos]);
-  const totalVendas = useMemo(() => vendas.reduce((soma, item) => soma + item.total, 0), [vendas]);
-  const arrobasVendidas = useMemo(() => vendas.reduce((soma, item) => soma + item.arrobas, 0), [vendas]);
-  const margem = totalVendas > 0 ? ((totalVendas - totalCustos) / totalVendas) * 100 : 0;
-
-  const exportarRelatorio = useCallback(() => {
-    const relatorioVendas = recordsToReport(vendas.map((item) => ({
-      Data: dataBr(item.date),
-      Animal: item.animal,
-      Comprador: item.buyer,
-      Arrobas: item.arrobas.toLocaleString('pt-BR', { minimumFractionDigits: 1 }),
-      'Preço/@': moeda(item.price),
-      Total: moeda(item.total),
-    })));
+  const exportar = useCallback(() => {
+    const resumo = resumoFinanceiro(dados);
     printReportPdf({
-      title: 'Relatório de Custos & Vendas',
-      eyebrow: 'GESTÃO FINANCEIRA • SAFRA 2025/2026',
-      subtitle: `${vendas.length} vendas e ${custos.length} lançamentos de custo`,
-      lines: [
-        `Custos: ${moeda(totalCustos)}`,
-        `Receita: ${moeda(totalVendas)}`,
-        `Arrobas vendidas: ${arrobasVendidas.toLocaleString('pt-BR', { minimumFractionDigits: 1 })} @`,
-        `Margem estimada: ${margem.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`,
-      ],
-      columns: relatorioVendas.columns,
-      rows: relatorioVendas.rows,
-      filename: 'relatorio-custos-vendas',
+      title: 'Relatório de Vendas e Custos',
+      subtitle: `${vendas.length} vendas e ${custos.length} custos`,
+      lines: [`Vendas até hoje: ${moeda(resumo.vendas)}`, `Custos até hoje: ${moeda(resumo.custos)}`, `Vendas menos custos até hoje: ${moeda(resumo.saldo)}`],
+      columns: ['Data', 'Tipo', 'Descrição', 'Comprador ou lote', 'Valor'],
+      rows: [
+        ...vendas.map((item) => ({ data: item.date, linha: [dataBr(item.date), 'Venda', `${item.animal} • ${textoQuantidade(item)}`, item.buyer, moeda(item.total)] })),
+        ...custos.map((item) => ({ data: item.date, linha: [dataBr(item.date), 'Custo', `${item.category} • ${item.description}`, textoDestino(item), `- ${moeda(item.value)}`] })),
+      ].sort((a, b) => b.data.localeCompare(a.data)).map((item) => item.linha),
     });
-  }, [arrobasVendidas, custos.length, margem, totalCustos, totalVendas, vendas]);
+  }, [custos, dados, vendas]);
 
-  const registrarVenda = useCallback(() => {
-    const arrobasNumero = numero(arrobas);
-    const precoNumero = numero(price);
-    if (!animal.trim() || arrobasNumero <= 0 || precoNumero <= 0) return;
-    setVendas((current) => [{
+  const salvarVenda = (event: FormEvent) => {
+    event.preventDefault();
+    if (!pronta) return;
+    const venda: VendaItem = {
       id: `v-${Date.now()}`,
       date,
-      animal: animal.startsWith('#') ? animal : `#${animal}`,
-      buyer,
-      arrobas: arrobasNumero,
-      price: precoNumero,
-      total: arrobasNumero * precoNumero,
-    }, ...current]);
+      animal: localizarAnimal(dados, animal)?.brinco ?? comBrinco(animal),
+      buyer: buyer.trim() || 'Comprador não informado',
+      arrobas: numeroArrobas,
+      price: numeroPreco,
+      total,
+    };
+    setVendas((current) => [venda, ...current]);
+    registrar({ modulo: 'Dinheiro', titulo: 'Venda registrada', detalhe: `${venda.animal} • ${venda.buyer} • ${moeda(venda.total)}`, icone: 'sell', payload: venda });
+    showToast('Venda salva', `${venda.animal} • ${moeda(venda.total)}. O animal saiu das listas do rebanho.`, 'sell');
     setAnimal('');
-  }, [animal, arrobas, buyer, date, price]);
+    setArrobas('');
+  };
+
+  const corrigirVenda = (venda: VendaItem) => {
+    setVendas((current) => current.map((item) => item.id === venda.id ? venda : item));
+    setVendaErrada(null);
+    registrar({ modulo: 'Dinheiro', titulo: 'Venda corrigida', detalhe: `${venda.animal} • ${moeda(venda.total)}`, icone: 'edit', payload: { antes: vendaErrada, depois: venda } });
+    showToast('Venda corrigida', `${venda.animal} • ${moeda(venda.total)}. Salvo neste aparelho.`, 'edit');
+  };
+
+  const corrigirCusto = (payload: CustoRapidoPayload) => {
+    if (!custoErrado) return;
+    const custo: CustoItem = { id: custoErrado.id, ...(custoErrado.exemplo ? { exemplo: true } : {}), ...montarCusto(dados, lotes, payload) };
+    setCustos((current) => current.map((item) => item.id === custo.id ? custo : item));
+    setCustoErrado(null);
+    registrar({ modulo: 'Dinheiro', titulo: 'Custo corrigido', detalhe: `${custo.description} • ${moeda(custo.value)}`, icone: 'edit', payload: { antes: custoErrado, depois: custo } });
+    showToast('Custo corrigido', `${custo.description} • ${textoDestino(custo)} • ${moeda(custo.value)}. Salvo neste aparelho.`, 'edit');
+  };
+
+  const apagarVenda = (venda: VendaItem) => {
+    const volta = (venda.animais?.length ?? 1) > 1 ? 'Os animais voltam' : 'O animal volta';
+    if (!window.confirm(`Apagar a venda de ${venda.animal}, de ${moeda(venda.total)}? ${volta} para as listas do rebanho.`)) return;
+    setVendas((current) => current.filter((item) => item.id !== venda.id));
+    registrar({ modulo: 'Dinheiro', titulo: 'Venda apagada', detalhe: `${venda.animal} • ${moeda(venda.total)}`, icone: 'delete', payload: venda });
+    showToast('Venda apagada', `${volta} para as listas do rebanho.`, 'undo');
+  };
+
+  const apagarCusto = (custo: CustoItem) => {
+    if (!window.confirm(`Apagar o custo "${custo.description}", de ${moeda(custo.value)}?`)) return;
+    setCustos((current) => current.filter((item) => item.id !== custo.id));
+    registrar({ modulo: 'Dinheiro', titulo: 'Custo apagado', detalhe: `${custo.description} • ${moeda(custo.value)}`, icone: 'delete', payload: custo });
+    showToast('Custo apagado', `${custo.description} • ${moeda(custo.value)}`, 'delete');
+  };
 
   return (
-    <div className="flex flex-col w-full gap-space-lg">
-      <section className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg flex flex-col xl:flex-row xl:items-end justify-between gap-space-md">
-        <div>
-          <span className="font-label-sm text-label-sm text-secondary uppercase tracking-wider font-semibold">GESTÃO FINANCEIRA • SAFRA 2025/2026</span>
-          <h1 className="font-headline-lg text-headline-lg text-primary font-bold mt-1">Custos & Vendas</h1>
-          <p className="font-body-md text-body-md text-on-surface-variant mt-1 max-w-2xl">
-            Lançamentos financeiros conectados ao manejo: custos de insumos, arrobas vendidas, compradores e margem estimada da safra.
+    <div className="flex w-full flex-col gap-space-md">
+      <PageHeader
+        titulo="Vendas e custos"
+        descricao="O que entrou e o que saiu. O animal vendido sai das outras telas."
+        acoes={[
+          { label: 'Vender lote', icon: 'sell', onClick: () => vendaLote.abrir() },
+          { label: 'Lançar custo', icon: 'receipt_long', onClick: () => window.dispatchEvent(new CustomEvent('boinamao:quick-action', { detail: 'custo' })) },
+          { label: 'Exportar PDF', icon: 'picture_as_pdf', onClick: exportar },
+        ]}
+      />
+      <KpiCards kpis={indicadoresFinanceiros(dados)} />
+
+      <form onSubmit={salvarVenda} className="card-surface p-space-md">
+        <h2 className="font-headline-sm text-headline-sm text-primary">Registrar venda de um animal</h2>
+        <p className="font-body-md text-body-md text-on-surface-variant">Para vender vários de uma vez, ou por cabeça, use o botão "Vender lote", no alto da tela.</p>
+        <div className="mt-space-md grid grid-cols-2 gap-space-sm lg:grid-cols-5">
+          <label className={`${ROTULO} col-span-2 lg:col-span-1`}>
+            Brinco do animal
+            <input value={animal} onChange={(event) => setAnimal(event.target.value)} placeholder="Ex.: #5101" className={CAMPO} />
+          </label>
+          <label className={`${ROTULO} col-span-2 lg:col-span-1`}>
+            Comprador
+            <input value={buyer} onChange={(event) => setBuyer(event.target.value)} placeholder="Nome do comprador" className={CAMPO} />
+          </label>
+          <label className={ROTULO}>
+            Arrobas
+            <input value={arrobas} onChange={(event) => setArrobas(event.target.value)} inputMode="decimal" placeholder="Ex.: 18,5" className={CAMPO} />
+          </label>
+          <label className={ROTULO}>
+            Preço por @ (R$)
+            <input value={price} onChange={(event) => setPrice(event.target.value)} inputMode="decimal" placeholder="Digite o preço" className={CAMPO} />
+          </label>
+          <label className={`${ROTULO} col-span-2 lg:col-span-1`}>
+            Data
+            <input type="date" max={hojeIso()} value={date} onChange={(event) => setDate(event.target.value)} className={CAMPO} />
+          </label>
+        </div>
+        {tratando && (
+          <p role="status" className="mt-space-md rounded-lg bg-tertiary-fixed p-space-sm font-body-md text-body-md text-on-tertiary-fixed">
+            Atenção: este animal está em tratamento ({tratando.diagnosis}). Confira o prazo do remédio antes de vender.
           </p>
-        </div>
-        <div className="flex flex-wrap gap-space-sm">
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent('boinamao:quick-action', { detail: 'custo' }))}
-            className="inline-flex items-center gap-1.5 px-space-md py-2.5 rounded-lg bg-primary text-on-primary hover:bg-primary-container font-label-md text-label-md"
-          >
-            <Icon name="receipt_long" size={18} />
-            Lançar custo
-          </button>
-          <button
-            type="button"
-            onClick={exportarRelatorio}
-            className="inline-flex items-center gap-1.5 px-space-md py-2.5 rounded-lg bg-surface-container-low text-primary hover:bg-surface-container font-label-md text-label-md"
-          >
-            <Icon name="picture_as_pdf" size={18} />
-            Gerar PDF
+        )}
+        <div className="mt-space-md flex flex-wrap items-center justify-between gap-space-sm">
+          {erro
+            ? <p role="alert" className="font-body-md text-body-md text-error">{erro}</p>
+            : <p className="font-body-md text-body-md text-on-surface-variant">{ajuda}{total > 0 ? ` • Total: ${moeda(total)}` : ''}</p>}
+          <button type="submit" disabled={!pronta} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2.5 font-label-md text-label-md text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
+            <Icon name="done_all" size={18} />
+            Salvar venda
           </button>
         </div>
-      </section>
+      </form>
 
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-space-md">
-        {[
-          { label: 'CUSTOS LANÇADOS', value: moeda(totalCustos), icon: 'receipt_long', note: `${custos.length} lançamentos` },
-          { label: 'RECEITA DE VENDAS', value: moeda(totalVendas), icon: 'payments', note: `${vendas.length} vendas` },
-          { label: 'ARROBAS VENDIDAS', value: `${arrobasVendidas.toLocaleString('pt-BR', { minimumFractionDigits: 1 })} @`, icon: 'sell', note: 'Peso total comercializado' },
-          { label: 'MARGEM ESTIMADA', value: `${margem.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`, icon: 'trending_up', note: 'Receita menos custos' },
-        ].map((card) => (
-          <article key={card.label} className="bg-surface-container-lowest rounded-xl shadow-sm p-space-md">
-            <div className="flex items-center justify-between">
-              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold">{card.label}</span>
-              <Icon name={card.icon} size={20} className="text-secondary" />
-            </div>
-            <p className="font-metric-xl text-metric-xl text-primary font-bold tabular-nums mt-2">{card.value}</p>
-            <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">{card.note}</p>
-          </article>
-        ))}
+      <section className="flex flex-col gap-space-sm">
+        <h2 className="font-headline-sm text-headline-sm text-primary">Vendas</h2>
+        <DataTable itens={vendas} chave={(item) => item.id} colunas={VENDAS} acoes={(item) => [{ label: 'Corrigir', icon: 'edit', onClick: () => setVendaErrada(item) }, { label: 'Apagar', icon: 'delete', tom: 'perigo', onClick: () => apagarVenda(item) }]} vazio="Nenhuma venda registrada." nome={['venda', 'vendas']} />
       </section>
-
-      <section className="grid grid-cols-1 xl:grid-cols-3 gap-space-md">
-        <article className="bg-surface-container-lowest rounded-xl shadow-sm p-space-md xl:col-span-2">
-          <div className="flex items-center justify-between gap-space-sm mb-space-md">
-            <div className="flex items-center gap-space-sm">
-              <span className="w-9 h-9 rounded-lg bg-secondary-fixed text-on-secondary-fixed-variant flex items-center justify-center">
-                <Icon name="sell" size={20} />
-              </span>
-              <div>
-                <h2 className="font-headline-sm text-headline-sm text-primary">Vendas registradas</h2>
-                <span className="font-body-sm text-body-sm text-on-surface-variant">Notas vinculadas ao lote e ao comprador</span>
-              </div>
-            </div>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[640px]">
-              <thead>
-                <tr className="bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm uppercase tracking-wider">
-                  <th className="py-2.5 px-space-md">Data</th>
-                  <th className="py-2.5 px-space-md">Animal</th>
-                  <th className="py-2.5 px-space-md">Comprador</th>
-                  <th className="py-2.5 px-space-md">Arrobas</th>
-                  <th className="py-2.5 px-space-md">Total</th>
-                </tr>
-              </thead>
-              <tbody className="font-body-md text-body-md text-on-surface">
-                {vendas.map((item) => (
-                  <tr key={item.id} className="border-b border-surface-variant/40 hover:bg-surface-container-low/60">
-                    <td className="py-3 px-space-md whitespace-nowrap">{dataBr(item.date)}</td>
-                    <td className="py-3 px-space-md font-code-tabular font-bold text-primary whitespace-nowrap">{item.animal}</td>
-                    <td className="py-3 px-space-md whitespace-nowrap">{item.buyer}</td>
-                    <td className="py-3 px-space-md font-code-tabular whitespace-nowrap">{item.arrobas.toLocaleString('pt-BR', { minimumFractionDigits: 1 })} @</td>
-                    <td className="py-3 px-space-md font-code-tabular font-bold text-secondary whitespace-nowrap">{moeda(item.total)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </article>
-
-        <article className="bg-surface-container-lowest rounded-xl shadow-sm p-space-md">
-          <div className="flex items-center gap-space-sm mb-space-md">
-            <span className="w-9 h-9 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed-variant flex items-center justify-center">
-              <Icon name="add_circle" size={20} />
-            </span>
-            <div>
-              <h2 className="font-headline-sm text-headline-sm text-primary">Registrar venda</h2>
-              <span className="font-body-sm text-body-sm text-on-surface-variant">Fechamento comercial rápido</span>
-            </div>
-          </div>
-          <div className="flex flex-col gap-space-sm">
-            <label className="flex flex-col gap-1">
-              <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">Brinco do animal</span>
-              <input value={animal} onChange={(event) => setAnimal(event.target.value)} placeholder="#3201" className="px-3 py-2.5 rounded-lg bg-surface-container-low text-on-surface font-body-md text-body-md outline-none focus:ring-2 focus:ring-primary" />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">Comprador</span>
-              <input value={buyer} onChange={(event) => setBuyer(event.target.value)} className="px-3 py-2.5 rounded-lg bg-surface-container-low text-on-surface font-body-md text-body-md outline-none focus:ring-2 focus:ring-primary" />
-            </label>
-            <div className="grid grid-cols-2 gap-space-sm">
-              <label className="flex flex-col gap-1">
-                <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">Arrobas</span>
-                <input value={arrobas} onChange={(event) => setArrobas(event.target.value)} inputMode="decimal" className="px-3 py-2.5 rounded-lg bg-surface-container-low text-on-surface font-body-md text-body-md outline-none focus:ring-2 focus:ring-primary" />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">Preço / @</span>
-                <input value={price} onChange={(event) => setPrice(event.target.value)} inputMode="decimal" className="px-3 py-2.5 rounded-lg bg-surface-container-low text-on-surface font-body-md text-body-md outline-none focus:ring-2 focus:ring-primary" />
-              </label>
-            </div>
-            <label className="flex flex-col gap-1">
-              <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">Data</span>
-              <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="px-3 py-2.5 rounded-lg bg-surface-container-low text-on-surface font-body-md text-body-md outline-none focus:ring-2 focus:ring-primary" />
-            </label>
-            <button
-              type="button"
-              onClick={registrarVenda}
-              className="mt-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-primary text-on-primary hover:bg-primary-container font-label-md text-label-md"
-            >
-              <Icon name="done_all" size={18} />
-              Salvar venda
-            </button>
-          </div>
-        </article>
+      <section className="flex flex-col gap-space-sm">
+        <h2 className="font-headline-sm text-headline-sm text-primary">Custos</h2>
+        <DataTable itens={custos} chave={(item) => item.id} colunas={CUSTOS} acoes={(item) => [{ label: 'Corrigir', icon: 'edit', onClick: () => setCustoErrado(item) }, { label: 'Apagar', icon: 'delete', tom: 'perigo', onClick: () => apagarCusto(item) }]} vazio="Nenhum custo lançado." nome={['custo', 'custos']} />
       </section>
-
-      <section className="bg-surface-container-lowest rounded-xl shadow-sm p-space-md">
-        <div className="flex items-center gap-space-sm mb-space-md">
-          <span className="w-9 h-9 rounded-lg bg-error-container text-on-error-container flex items-center justify-center">
-            <Icon name="receipt_long" size={20} />
-          </span>
-          <div>
-            <h2 className="font-headline-sm text-headline-sm text-primary">Últimos custos</h2>
-            <span className="font-body-sm text-body-sm text-on-surface-variant">Lançamentos vindos do atalho global de custo rápido</span>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-space-sm">
-          {custos.map((item) => (
-            <article key={item.id} className="p-space-sm rounded-lg bg-surface-container-low/70">
-              <div className="flex items-center justify-between gap-space-sm">
-                <span className="font-label-md text-label-md text-primary font-semibold">{item.category}</span>
-                <span className="font-code-tabular font-bold text-secondary">{moeda(item.value)}</span>
-              </div>
-              <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">{item.description}</p>
-              <p className="font-body-sm text-body-sm text-on-surface-variant mt-1 flex items-center gap-1">
-                <Icon name="calendar_month" size={14} />
-                {dataBr(item.date)} • {item.lot}
-                {item.recurring && ' • recorrente'}
-              </p>
-            </article>
-          ))}
-        </div>
-      </section>
+      <VendaLoteDrawer venda={vendaLote} dados={dados} />
+      <CorrigirVendaDrawer dados={dados} venda={vendaErrada} onClose={() => setVendaErrada(null)} onSave={corrigirVenda} />
+      <CustoRapidoDrawer
+        open={custoErrado !== null}
+        original={custoErrado ?? undefined}
+        lotes={lotes}
+        ajudaBrinco={(brinco) => { const texto = conferirBrinco(dados, brinco); return texto.erro || texto.ajuda; }}
+        onClose={() => setCustoErrado(null)}
+        onSave={corrigirCusto}
+      />
     </div>
   );
 };

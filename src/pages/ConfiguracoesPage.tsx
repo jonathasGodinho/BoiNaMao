@@ -1,12 +1,13 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { TrocarSenha } from '../components/auth/TrocarSenha';
 import { Icon } from '../components/ui/Icon';
 import { useAppSettings, type AppSettings } from '../hooks/useAppSettings';
 import { useAppToast } from '../hooks/useAppToast';
-import { useOfflineSync } from '../hooks/useOfflineSync';
+import { useAuth } from '../hooks/useAuth';
+import { useDadosFazenda } from '../hooks/useDadosFazenda';
+import { situacaoEnvio, useOfflineSync } from '../hooks/useOfflineSync';
+import { apagarExemplos, contarExemplos } from '../utils/dadosFazenda';
 
-export interface ConfiguracoesPageProps {
-  readonly preview?: boolean;
-}
 
 const redimensionarFoto = (arquivo: File): Promise<string> => new Promise((resolve, reject) => {
   const leitor = new FileReader();
@@ -46,7 +47,12 @@ const iniciais = (nome: string): string => nome
 export const ConfiguracoesPage = () => {
   const { settings, updateSettings, resetSettings } = useAppSettings();
   const { showToast } = useAppToast();
-  const { lastSyncAt, offline, pending, syncPending, toggleOffline } = useOfflineSync();
+  const envio = useOfflineSync();
+  const { comConta, enviando, enviarAgora, erro, historico, semInternet } = envio;
+  const { conta } = useAuth();
+  const situacao = situacaoEnvio(envio);
+  useDadosFazenda(); // redesenha quando os registros mudam
+  const exemplos = contarExemplos();
   const [rascunho, setRascunho] = useState<AppSettings>(settings);
   const [nomeArquivo, setNomeArquivo] = useState('');
   const [fotoFalhou, setFotoFalhou] = useState(false);
@@ -109,6 +115,16 @@ export const ConfiguracoesPage = () => {
     showToast('Padrões restaurados', 'As informações originais do sistema foram reaplicadas.', 'restart_alt');
   };
 
+  const limparExemplos = () => {
+    if (!window.confirm(`Apagar os ${exemplos} registros de exemplo que vieram com o sistema? O que você lançou continua. Não dá para desfazer.`)) return;
+    const ok = apagarExemplos();
+    showToast(
+      ok ? 'Exemplos apagados' : 'Não foi possível apagar tudo',
+      ok ? 'Agora os números mostram só o que a fazenda lançou.' : 'O aparelho não deixou gravar. Libere espaço e tente de novo.',
+      ok ? 'done_all' : 'error',
+    );
+  };
+
   return (
     <div className="flex flex-col w-full gap-space-lg">
       <section className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg flex flex-col xl:flex-row xl:items-end justify-between gap-space-md">
@@ -132,7 +148,7 @@ export const ConfiguracoesPage = () => {
             type="submit"
             form="formulario-configuracoes"
             disabled={!alterado}
-            className="inline-flex items-center gap-1.5 px-space-md py-2.5 rounded-lg bg-primary text-on-primary hover:bg-primary-container disabled:opacity-50 font-label-md text-label-md"
+            className="inline-flex items-center gap-1.5 px-space-md py-2.5 rounded-lg bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-50 font-label-md text-label-md"
           >
             <Icon name="save" size={18} />
             Salvar alterações
@@ -274,66 +290,71 @@ export const ConfiguracoesPage = () => {
       <section className="bg-surface-container-lowest rounded-xl shadow-sm p-space-md">
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-space-md">
           <div className="flex items-start gap-space-sm">
-            <span className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${offline ? 'bg-tertiary-fixed text-on-tertiary-fixed-variant' : 'bg-secondary-fixed text-on-secondary-fixed-variant'}`}>
-              <Icon name={offline ? 'cloud_off' : 'cloud_done'} size={22} />
+            <span className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${comConta && !semInternet && !erro ? 'bg-secondary-fixed text-on-secondary-fixed-variant' : 'bg-tertiary-fixed text-on-tertiary-fixed-variant'}`}>
+              <Icon name={situacao.icone} size={22} />
             </span>
-            <div>
-              <h2 className="font-headline-sm text-headline-sm text-primary">Modo Curral / Offline</h2>
-              <span className="font-body-sm text-body-sm text-on-surface-variant">
-                {offline
-                  ? 'Lançamentos ficam salvos neste dispositivo até a sincronização.'
-                  : 'Lançamentos são registrados diretamente no sistema.'}
-              </span>
-              <div className="mt-2 flex flex-wrap gap-space-sm font-body-sm text-body-sm text-on-surface-variant">
-                <span>Pendências: <strong className="text-primary font-code-tabular">{pending.length}</strong></span>
-                <span>Última sincronização: <strong className="text-primary">{lastSyncAt ? new Date(lastSyncAt).toLocaleString('pt-BR') : '—'}</strong></span>
-              </div>
+            <div className="font-body-md text-body-md text-on-surface-variant">
+              <h2 className="font-headline-sm text-headline-sm text-primary">Onde ficam os lançamentos</h2>
+              <p>
+                {conta
+                  ? `Na conta da ${conta.nomeFazenda} na internet, e também neste aparelho, para funcionar sem sinal.`
+                  : 'Só neste aparelho e neste navegador. Se os dados do navegador forem apagados, os lançamentos se perdem. Entre com sua conta para guardar na internet.'}
+              </p>
+              {conta && <p className="mt-1"><strong className="text-primary">{situacao.titulo}.</strong> {situacao.detalhe}. Você entrou como {conta.login}.</p>}
             </div>
           </div>
-          <div className="flex flex-wrap gap-space-sm">
+          {comConta && (
             <button
               type="button"
-              onClick={() => {
-                const ativar = !offline;
-                toggleOffline();
-                showToast('Modo Curral', ativar ? 'Modo offline ativado.' : 'Modo online ativado.', ativar ? 'offline_pin' : 'cloud_done');
-              }}
-              className="px-space-md py-2.5 rounded-lg bg-surface-container-low text-on-surface-variant hover:bg-surface-container font-label-md text-label-md"
+              disabled={semInternet || enviando}
+              onClick={() => void enviarAgora()}
+              className="min-h-11 shrink-0 rounded-lg bg-primary px-space-md py-2.5 font-label-md text-label-md text-on-primary hover:bg-primary/90 disabled:opacity-50"
             >
-              {offline ? 'Desativar modo curral' : 'Ativar modo curral'}
+              {enviando ? 'Conferindo...' : 'Conferir agora'}
             </button>
-            <button
-              type="button"
-              disabled={offline || pending.length === 0}
-              onClick={() => {
-                const total = syncPending();
-                if (total > 0) showToast('Sincronização concluída', `${total} lançamento(s) sincronizado(s) neste dispositivo.`, 'cloud_done');
-              }}
-              className="px-space-md py-2.5 rounded-lg bg-primary text-on-primary hover:bg-primary-container disabled:opacity-50 font-label-md text-label-md"
-            >
-              Sincronizar agora
-            </button>
-          </div>
+          )}
         </div>
 
-        {pending.length > 0 && (
+        {historico.length > 0 && (
           <div className="mt-space-md border-t border-outline-variant pt-space-md">
-            <h3 className="font-label-md text-label-md text-primary font-semibold mb-2">Fila de envio</h3>
+            <h3 className="font-label-md text-label-md text-primary font-semibold mb-2">Últimos lançamentos neste aparelho</h3>
             <div className="flex flex-col gap-1.5">
-              {pending.slice(0, 5).map((item) => (
+              {historico.slice(0, 5).map((item) => (
                 <div key={item.id} className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-space-sm px-3 py-2 rounded-lg bg-surface-container-low/60">
                   <Icon name={item.icone} size={16} className="text-secondary shrink-0" />
                   <span className="font-label-sm text-label-sm text-primary font-semibold">{item.titulo}</span>
                   <span className="font-body-sm text-body-sm text-on-surface-variant sm:ml-auto">{item.modulo} • {new Date(item.criadoEm).toLocaleString('pt-BR')}</span>
                 </div>
               ))}
-              {pending.length > 5 && (
-                <span className="font-body-sm text-body-sm text-on-surface-variant">+ {pending.length - 5} lançamento(s) não exibido(s)</span>
-              )}
             </div>
           </div>
         )}
       </section>
+
+      {conta && <TrocarSenha />}
+
+      {exemplos > 0 && (
+        <section className="bg-surface-container-lowest rounded-xl shadow-sm p-space-md flex flex-col lg:flex-row lg:items-center justify-between gap-space-md">
+          <div className="flex items-start gap-space-sm">
+            <span className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0 bg-tertiary-fixed text-on-tertiary-fixed-variant">
+              <Icon name="cleaning_services" size={22} />
+            </span>
+            <div>
+              <h2 className="font-headline-sm text-headline-sm text-primary">Começar do zero</h2>
+              <span className="font-body-sm text-body-sm text-on-surface-variant">
+                O sistema ainda tem {exemplos} registros de exemplo, e eles entram nas contas. Apague quando for usar com os dados da fazenda; o que você lançou continua.
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={limparExemplos}
+            className="px-space-md py-2.5 rounded-lg bg-error-container text-on-error-container font-label-md text-label-md shrink-0"
+          >
+            Apagar exemplos
+          </button>
+        </section>
+      )}
     </div>
   );
 };

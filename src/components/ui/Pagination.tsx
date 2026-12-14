@@ -25,15 +25,15 @@ export const Pagination = ({ page, totalPages, onPage }: PaginationProps) => {
   const atual = Math.min(Math.max(page, 1), totalPages);
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex flex-wrap items-center justify-center gap-1">
       <button
         type="button"
         disabled={atual <= 1}
         onClick={() => onPage(atual - 1)}
-        className="w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container disabled:opacity-40"
+        className="w-11 h-11 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container disabled:opacity-40"
         aria-label="Página anterior"
       >
-        <Icon name="chevron_left" size={18} />
+        <Icon name="chevron_left" size={22} />
       </button>
       {pageItems(atual, totalPages).map((item, index) => item === '...' ? (
         <span key={`dots-${index}`} className="text-outline-variant px-1">...</span>
@@ -42,7 +42,7 @@ export const Pagination = ({ page, totalPages, onPage }: PaginationProps) => {
           key={item}
           type="button"
           onClick={() => onPage(item)}
-          className={`px-2.5 py-1 rounded font-code-tabular text-label-sm ${
+          className={`min-h-11 min-w-11 px-2 rounded-lg font-code-tabular text-label-sm ${
             atual === item ? 'bg-primary text-on-primary font-bold' : 'text-on-surface-variant hover:bg-surface-container'
           }`}
           aria-current={atual === item ? 'page' : undefined}
@@ -54,10 +54,10 @@ export const Pagination = ({ page, totalPages, onPage }: PaginationProps) => {
         type="button"
         disabled={atual >= totalPages}
         onClick={() => onPage(atual + 1)}
-        className="w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container disabled:opacity-40"
+        className="w-11 h-11 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container disabled:opacity-40"
         aria-label="Próxima página"
       >
-        <Icon name="chevron_right" size={18} />
+        <Icon name="chevron_right" size={22} />
       </button>
     </div>
   );
