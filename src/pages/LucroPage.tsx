@@ -186,7 +186,7 @@ export const LucroPage = () => {
 
       <section className="flex flex-col gap-space-sm">
         <h2 className={TITULO}>Mês a mês</h2>
-        <DataTable itens={meses} chave={(item) => item.mes} colunas={MESES} acoes={(item) => [{ label: 'PDF', icon: 'picture_as_pdf', onClick: () => exportarMes(item) }]} vazio="Nenhum mês ainda." nome={['mês', 'meses']} />
+        <DataTable itens={meses} chave={(item) => item.mes} colunas={MESES} acoes={(item) => [{ label: 'PDF', icon: 'picture_as_pdf', exige: 'consulta', onClick: () => exportarMes(item) }]} vazio="Nenhum mês ainda." nome={['mês', 'meses']} />
       </section>
 
       <section data-testid="resultado-lote" className="flex flex-col gap-space-sm">

@@ -15,6 +15,7 @@ import { useAppToast } from '../hooks/useAppToast';
 import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { useManejoCria } from '../hooks/useManejoCria';
 import { useRegistroOffline } from '../hooks/useOfflineSync';
+import { usePermissoes } from '../hooks/usePermissoes';
 import { CHAVES, gravar } from '../utils/armazenamento';
 import { safraDe } from '../utils/datas';
 import { indicadoresCria } from '../utils/indicadores';
@@ -39,6 +40,7 @@ const COLUNAS: readonly Coluna<CriaVista>[] = [
 ];
 
 export const CriaBezerrosPage = () => {
+  const pode = usePermissoes();
   const navigate = useNavigate();
   const { showToast } = useAppToast();
   const registrar = useRegistroOffline();
@@ -125,8 +127,8 @@ export const CriaBezerrosPage = () => {
 
   const acoes = (cria: CriaVista): readonly AcaoLinha[] => [
     ...(cria.situacao === 'mamando' || cria.situacao === 'fila' ? [{ label: 'Pesar', icon: 'scale', onClick: () => pesar(cria) }] : []),
-    ...(cria.situacao === 'fila' ? [{ label: 'Ver na desmama', icon: 'alarm', onClick: () => navigate(`/alertas-desmama?brinco=${encodeURIComponent(cria.calfTag)}`) }] : []),
-    { label: 'Ficha', icon: 'badge', onClick: () => setDetalheId(cria.id) },
+    ...(cria.situacao === 'fila' ? [{ label: 'Ver na desmama', icon: 'alarm', exige: 'consulta' as const, onClick: () => navigate(`/alertas-desmama?brinco=${encodeURIComponent(cria.calfTag)}`) }] : []),
+    { label: 'Ficha', icon: 'badge', exige: 'consulta', onClick: () => setDetalheId(cria.id) },
     { label: 'Corrigir', icon: 'edit', onClick: () => setCorrigir(cria.calfTag) },
   ];
 
@@ -138,7 +140,7 @@ export const CriaBezerrosPage = () => {
         acoes={[
           { label: 'Registrar parto', icon: 'add_circle', onClick: () => setFormulario(true) },
           { label: 'Registrar baixa', icon: 'report', onClick: () => navigate('/mortalidade-saude?acao=baixa') },
-          { label: 'Exportar PDF', icon: 'picture_as_pdf', onClick: exportar },
+          { label: 'Exportar PDF', icon: 'picture_as_pdf', exige: 'consulta', onClick: exportar },
         ]}
       />
       <KpiCards kpis={indicadoresCria(crias)} />
@@ -177,7 +179,7 @@ export const CriaBezerrosPage = () => {
         title={detalhe ? `Cria ${detalhe.calfTag}` : 'Cria'}
         subtitle={detalhe?.status}
         sections={detalhe ? fichaCria(detalhe) : []}
-        footer={detalhe?.situacao === 'desmamada' ? (
+        footer={detalhe?.situacao === 'desmamada' && pode() ? (
           <button
             type="button"
             onClick={() => { desfazerDesmama(detalhe); setDetalheId(null); }}

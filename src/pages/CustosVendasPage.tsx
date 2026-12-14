@@ -12,6 +12,7 @@ import { useAppToast } from '../hooks/useAppToast';
 import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { useRegistroOffline } from '../hooks/useOfflineSync';
 import { usePersistentState } from '../hooks/usePersistentState';
+import { usePermissoes } from '../hooks/usePermissoes';
 import { useVendaLote } from '../hooks/useVendaLote';
 import { CHAVES } from '../utils/armazenamento';
 import { montarCusto } from '../utils/custos';
@@ -41,6 +42,7 @@ const CUSTOS: readonly Coluna<CustoItem>[] = [
 ];
 
 export const CustosVendasPage = () => {
+  const pode = usePermissoes();
   const { showToast } = useAppToast();
   const registrar = useRegistroOffline();
   const dados = useDadosFazenda();
@@ -146,12 +148,12 @@ export const CustosVendasPage = () => {
         acoes={[
           { label: 'Vender lote', icon: 'sell', onClick: () => vendaLote.abrir() },
           { label: 'Lançar custo', icon: 'receipt_long', onClick: () => window.dispatchEvent(new CustomEvent('boinamao:quick-action', { detail: 'custo' })) },
-          { label: 'Exportar PDF', icon: 'picture_as_pdf', onClick: exportar },
+          { label: 'Exportar PDF', icon: 'picture_as_pdf', exige: 'consulta', onClick: exportar },
         ]}
       />
       <KpiCards kpis={indicadoresFinanceiros(dados)} />
 
-      <form onSubmit={salvarVenda} className="card-surface p-space-md">
+      {pode('vender') && <form onSubmit={salvarVenda} className="card-surface p-space-md">
         <h2 className="font-headline-sm text-headline-sm text-primary">Registrar venda de um animal</h2>
         <p className="font-body-md text-body-md text-on-surface-variant">Para vender vários de uma vez, ou por cabeça, use o botão "Vender lote", no alto da tela.</p>
         <div className="mt-space-md grid grid-cols-2 gap-space-sm lg:grid-cols-5">
@@ -190,15 +192,15 @@ export const CustosVendasPage = () => {
             Salvar venda
           </button>
         </div>
-      </form>
+      </form>}
 
       <section className="flex flex-col gap-space-sm">
         <h2 className="font-headline-sm text-headline-sm text-primary">Vendas</h2>
-        <DataTable itens={vendas} chave={(item) => item.id} colunas={VENDAS} acoes={(item) => [{ label: 'Corrigir', icon: 'edit', onClick: () => setVendaErrada(item) }, { label: 'Apagar', icon: 'delete', tom: 'perigo', onClick: () => apagarVenda(item) }]} vazio="Nenhuma venda registrada." nome={['venda', 'vendas']} />
+        <DataTable itens={vendas} chave={(item) => item.id} colunas={VENDAS} acoes={(item) => [{ label: 'Corrigir', icon: 'edit', onClick: () => setVendaErrada(item) }, { label: 'Apagar', icon: 'delete', tom: 'perigo', exige: 'apagar', onClick: () => apagarVenda(item) }]} vazio="Nenhuma venda registrada." nome={['venda', 'vendas']} />
       </section>
       <section className="flex flex-col gap-space-sm">
         <h2 className="font-headline-sm text-headline-sm text-primary">Custos</h2>
-        <DataTable itens={custos} chave={(item) => item.id} colunas={CUSTOS} acoes={(item) => [{ label: 'Corrigir', icon: 'edit', onClick: () => setCustoErrado(item) }, { label: 'Apagar', icon: 'delete', tom: 'perigo', onClick: () => apagarCusto(item) }]} vazio="Nenhum custo lançado." nome={['custo', 'custos']} />
+        <DataTable itens={custos} chave={(item) => item.id} colunas={CUSTOS} acoes={(item) => [{ label: 'Corrigir', icon: 'edit', onClick: () => setCustoErrado(item) }, { label: 'Apagar', icon: 'delete', tom: 'perigo', exige: 'apagar', onClick: () => apagarCusto(item) }]} vazio="Nenhum custo lançado." nome={['custo', 'custos']} />
       </section>
       <VendaLoteDrawer venda={vendaLote} dados={dados} />
       <CorrigirVendaDrawer dados={dados} venda={vendaErrada} onClose={() => setVendaErrada(null)} onSave={corrigirVenda} />

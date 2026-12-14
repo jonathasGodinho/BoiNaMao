@@ -6,6 +6,7 @@ import { useAppToast } from '../hooks/useAppToast';
 import { useAuth } from '../hooks/useAuth';
 import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { situacaoEnvio, useOfflineSync } from '../hooks/useOfflineSync';
+import { usePermissoes } from '../hooks/usePermissoes';
 import { apagarExemplos, contarExemplos } from '../utils/dadosFazenda';
 
 
@@ -45,6 +46,7 @@ const iniciais = (nome: string): string => nome
   .join('') || 'US';
 
 export const ConfiguracoesPage = () => {
+  const pode = usePermissoes();
   const { settings, updateSettings, resetSettings } = useAppSettings();
   const { showToast } = useAppToast();
   const envio = useOfflineSync();
@@ -136,14 +138,14 @@ export const ConfiguracoesPage = () => {
           </p>
         </div>
         <div className="flex flex-wrap gap-space-sm">
-          <button
+          {pode() && <button
             type="button"
             onClick={restaurar}
             className="inline-flex items-center gap-1.5 px-space-md py-2.5 rounded-lg bg-surface-container-low text-on-surface-variant hover:bg-surface-container font-label-md text-label-md"
           >
             <Icon name="restart_alt" size={18} />
             Restaurar padrão
-          </button>
+          </button>}
           <button
             type="submit"
             form="formulario-configuracoes"
@@ -221,6 +223,7 @@ export const ConfiguracoesPage = () => {
                 <input
                   type="text"
                   value={rascunho.farmName}
+                  disabled={!pode()}
                   onChange={(event) => definirCampo('farmName', event.target.value)}
                   placeholder="Ex.: Fazenda Boa Vista"
                   className="px-3 py-2.5 rounded-lg bg-surface-container-low text-on-surface font-body-md text-body-md outline-none focus:ring-2 focus:ring-primary placeholder:text-on-surface-variant"
@@ -245,6 +248,7 @@ export const ConfiguracoesPage = () => {
             <input
               type="text"
               value={rascunho.veterinarianName}
+              disabled={!pode()}
               onChange={(event) => definirCampo('veterinarianName', event.target.value)}
               placeholder="Ex.: Dr. Matheus (CRMV-MS)"
               className="px-3 py-2.5 rounded-lg bg-surface-container-low text-on-surface font-body-md text-body-md outline-none focus:ring-2 focus:ring-primary placeholder:text-on-surface-variant"
@@ -300,7 +304,7 @@ export const ConfiguracoesPage = () => {
                   ? `Na conta da ${conta.nomeFazenda} na internet, e também neste aparelho, para funcionar sem sinal.`
                   : 'Só neste aparelho e neste navegador. Se os dados do navegador forem apagados, os lançamentos se perdem. Entre com sua conta para guardar na internet.'}
               </p>
-              {conta && <p className="mt-1"><strong className="text-primary">{situacao.titulo}.</strong> {situacao.detalhe}. Você entrou como {conta.login}.</p>}
+              {conta && <p className="mt-1"><strong className="text-primary">{situacao.titulo}.</strong> {situacao.detalhe}. Você entrou como {conta.login}.{pode() ? '' : ' Seu acesso é só para consultar.'}</p>}
             </div>
           </div>
           {comConta && (

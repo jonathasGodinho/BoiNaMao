@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Lote } from '../../data/animais';
+import { usePermissoes } from '../../hooks/usePermissoes';
 import type { DadosFazenda } from '../../utils/dadosFazenda';
 import { listarGado, listarSaidos } from '../../utils/gado';
 import { plural } from '../../utils/numeros';
@@ -24,6 +25,7 @@ export interface LoteDrawerProps {
 }
 
 const Conteudo = ({ dados, alvo, onClose, onSave, onDelete }: LoteDrawerProps & { readonly alvo: AlvoLote }) => {
+  const pode = usePermissoes();
   const [nome, setNome] = useState(alvo.nome);
   const [marcados, setMarcados] = useState<ReadonlySet<string>>(() => new Set(alvo.lote?.animais.map(normalizarBrinco)));
   const animais = useMemo(() => {
@@ -56,7 +58,7 @@ const Conteudo = ({ dados, alvo, onClose, onSave, onDelete }: LoteDrawerProps & 
           <p className="font-body-md text-body-md text-on-surface-variant">Deixe marcado quem já foi vendido, para a venda contar no lucro. Cada animal fica em um lote só.</p>
           <EscolherAnimais dados={dados} animais={animais} marcados={marcados} onMarcados={setMarcados} />
         </section>
-        {alvo.lote && (
+        {alvo.lote && pode('apagar') && (
           <button type="button" onClick={onDelete} className="inline-flex min-h-11 items-center gap-1.5 self-start rounded-lg bg-surface-container-low px-3.5 py-2.5 font-label-md text-label-md text-error hover:bg-surface-container">
             <Icon name="delete" size={18} />
             Desfazer este lote

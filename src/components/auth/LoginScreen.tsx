@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { brand } from '../../data/mockData';
-import { autenticar, conectar, contarPendentes, lancamentosSemConta, type Conta } from '../../utils/nuvem';
+import { autenticar, avisoDeSaida, conectar, contarPendentes, esquecerAviso, lancamentosSemConta, type Conta } from '../../utils/nuvem';
 import { plural } from '../../utils/numeros';
 import { Icon } from '../ui/Icon';
 
@@ -19,7 +19,7 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
   const [senha, setSenha] = useState('');
   const [mostrar, setMostrar] = useState(false);
   const [ocupado, setOcupado] = useState('');
-  const [erro, setErro] = useState('');
+  const [erro, setErro] = useState(avisoDeSaida);
   /** Conta conferida, esperando a pessoa decidir sobre o que já está no aparelho. */
   const [conferida, setConferida] = useState<Conta | null>(null);
   const [semConta] = useState(lancamentosSemConta);
@@ -40,6 +40,7 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
     event.preventDefault();
     setOcupado('Entrando...');
     setErro('');
+    esquecerAviso();
     try {
       const conta = await autenticar(usuario, senha);
       window.localStorage.setItem(ULTIMO_USUARIO, conta.login);

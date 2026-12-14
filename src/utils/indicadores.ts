@@ -223,7 +223,7 @@ export interface Atividade {
 }
 
 /** O que aconteceu na fazenda, do mais novo para o mais antigo. Vacina pendente ainda não aconteceu. */
-export const atividadesRecentes = (dados: DadosFazenda): readonly Atividade[] => [
+export const atividadesRecentes = (dados: DadosFazenda, comDinheiro = true): readonly Atividade[] => [
   ...dados.crias.map((item): Atividade => ({
     id: `parto-${item.id}`, tipo: 'parto', data: item.birth, brinco: item.calfTag, titulo: 'Parto',
     valor: item.birthWeight === null ? '—' : `${formatar(item.birthWeight, 1)} kg`, detalhe: `${item.sex === 'F' ? 'Fêmea' : 'Macho'} • mãe ${item.motherTag}`,
@@ -239,6 +239,6 @@ export const atividadesRecentes = (dados: DadosFazenda): readonly Atividade[] =>
     id: `saude-${item.id}`, tipo: 'saude', data: item.eventDate, brinco: item.tag, titulo: item.event, valor: item.diagnosis, detalhe: item.status,
   })),
   ...dados.vendas.map((item): Atividade => ({
-    id: `venda-${item.id}`, tipo: 'venda', data: item.date, brinco: item.animal, titulo: 'Venda', valor: moeda(item.total), detalhe: item.buyer,
+    id: `venda-${item.id}`, tipo: 'venda', data: item.date, brinco: item.animal, titulo: 'Venda', valor: comDinheiro ? moeda(item.total) : '—', detalhe: comDinheiro ? item.buyer : '',
   })),
 ].sort((a, b) => b.data.localeCompare(a.data));

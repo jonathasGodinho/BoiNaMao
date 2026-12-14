@@ -2,11 +2,15 @@ export interface NavItem {
   readonly path: string;
   readonly label: string;
   readonly icon: string;
+  /** Sem isto, todos veem. */
+  readonly exige?: 'verDinheiro';
   /** Telas reunidas neste item, mostradas em abas no alto da página. */
   readonly partes?: readonly { readonly path: string; readonly label: string }[];
 }
 
 export interface QuickAction {
+  /** Sem isto, é um lançamento comum. */
+  readonly exige?: 'vender';
   readonly id: string;
   readonly title: string;
   readonly subtitle: string;
@@ -125,7 +129,7 @@ export const navigation: readonly NavItem[] = [
   { path: '/pesagens-engorda', label: 'Engorda', icon: 'scale' },
   { path: '/mortalidade-saude', label: 'Saúde', icon: 'vaccines' },
   {
-    path: '/custos-vendas', label: 'Dinheiro', icon: 'payments',
+    path: '/custos-vendas', label: 'Dinheiro', icon: 'payments', exige: 'verDinheiro',
     partes: [{ path: '/custos-vendas', label: 'Vendas e custos' }, { path: '/lucro', label: 'Lucro' }],
   },
 ];
@@ -193,6 +197,7 @@ export const quickActions: readonly QuickAction[] = [
   },
   {
     id: 'custo',
+    exige: 'vender',
     title: 'Lançar Custo',
     subtitle: 'Insumos, vacinas & ração',
     icon: 'receipt_long',

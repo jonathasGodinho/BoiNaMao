@@ -14,6 +14,7 @@ import { useOfflineSync, useRegistroOffline } from '../../hooks/useOfflineSync';
 import { usePersistentState } from '../../hooks/usePersistentState';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
 import { useAuth } from '../../hooks/useAuth';
+import { usePermissoes } from '../../hooks/usePermissoes';
 import { custosIniciais, textoDestino, type CustoItem } from '../../data/financeiro';
 import { CHAVES } from '../../utils/armazenamento';
 import { montarCusto } from '../../utils/custos';
@@ -54,19 +55,21 @@ export const AppLayout = () => {
   const location = useLocation();
   const dados = useDadosFazenda();
   const lotes = useMemo(() => nomesDeLotes(dados), [dados]);
+  const pode = usePermissoes();
   const [ficha, setFicha] = useState<string | null>(null);
   const [costOpen, setCostOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [, setCustos] = usePersistentState<readonly CustoItem[]>(CHAVES.custos, custosIniciais);
 
   const handleQuickAction = useCallback((id: string) => {
+    if (!pode(id === 'custo' ? 'vender' : 'lancar')) return;
     const route = QUICK_ROUTES[id];
     if (route) {
       navigate(route);
       return;
     }
     if (id === 'custo') setCostOpen(true);
-  }, [navigate]);
+  }, [navigate, pode]);
 
   const shortcuts = useMemo(() => ({
     P: () => handleQuickAction('parto'),

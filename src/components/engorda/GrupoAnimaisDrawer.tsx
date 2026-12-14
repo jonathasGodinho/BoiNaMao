@@ -10,7 +10,9 @@ export interface GrupoAnimaisDrawerProps {
   readonly onToggleAgendamento: (animal: GrupoAbateAnimal) => void;
   readonly onWeigh: (animal: GrupoAbateAnimal) => void;
   readonly onExport: (animals: readonly GrupoAbateAnimal[]) => void;
-  readonly onSimulate: () => void;
+  /** Ausente para quem não pode vender. */
+  readonly onSimulate?: () => void;
+  readonly podeLancar: boolean;
 }
 
 const decimal = (valor: number): string => valor.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -24,6 +26,7 @@ export const GrupoAnimaisDrawer = ({
   onWeigh,
   onExport,
   onSimulate,
+  podeLancar,
 }: GrupoAnimaisDrawerProps) => {
   const [busca, setBusca] = useState('');
   const [somenteProntos, setSomenteProntos] = useState(false);
@@ -142,7 +145,7 @@ export const GrupoAnimaisDrawer = ({
                       ? grupoDrawer.ready
                       : animal.daysToSlaughter < 0 ? 'Sem previsão' : `${animal.daysToSlaughter} d p/ abate`}
                 </span>
-                <button
+                {podeLancar && <button
                   type="button"
                   title={agendado ? grupoDrawer.unschedule : grupoDrawer.schedule}
                   onClick={() => onToggleAgendamento(animal)}
@@ -151,15 +154,15 @@ export const GrupoAnimaisDrawer = ({
                   }`}
                 >
                   <Icon name={agendado ? 'event_available' : 'event'} size={18} />
-                </button>
-                <button
+                </button>}
+                {podeLancar && <button
                   type="button"
                   title={grupoDrawer.weigh}
                   onClick={() => onWeigh(animal)}
                   className="w-11 h-11 rounded-lg flex items-center justify-center text-secondary hover:bg-surface-container"
                 >
                   <Icon name="scale" size={18} />
-                </button>
+                </button>}
               </div>
             </article>
           );
@@ -175,14 +178,14 @@ export const GrupoAnimaisDrawer = ({
           <Icon name="file_download" size={18} />
           {grupoDrawer.export}
         </button>
-        <button
+        {onSimulate && <button
           type="button"
           onClick={onSimulate}
           className="flex-1 py-2.5 rounded-lg bg-primary text-on-primary hover:bg-primary/90 font-label-md text-label-md flex items-center justify-center gap-1.5"
         >
           <Icon name="sell" size={18} />
           {grupoDrawer.simulate}
-        </button>
+        </button>}
         <button
           type="button"
           onClick={onClose}

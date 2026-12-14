@@ -1,4 +1,5 @@
 import { desmamaChecklist } from '../../data/mockData';
+import { usePermissoes } from '../../hooks/usePermissoes';
 import { dataBr } from '../../utils/numeros';
 import { Icon } from '../ui/Icon';
 import type { DesmamaAgendamentoPayload } from './DesmamaDrawer';
@@ -11,6 +12,7 @@ export interface DesmamaPlanoProps {
 }
 
 export const DesmamaPlano = ({ done, agendamentos, onToggleCheck, onRemove }: DesmamaPlanoProps) => {
+  const pode = usePermissoes();
   const concluidos = done.filter(Boolean).length;
 
   return (
@@ -32,6 +34,7 @@ export const DesmamaPlano = ({ done, agendamentos, onToggleCheck, onRemove }: De
           <button
             key={item.label}
             type="button"
+            disabled={!pode()}
             onClick={() => onToggleCheck(index)}
             className="flex items-start gap-space-sm p-2.5 rounded-lg bg-surface-container-low/60 hover:bg-surface-container-low text-left w-full transition-colors"
           >
@@ -61,7 +64,7 @@ export const DesmamaPlano = ({ done, agendamentos, onToggleCheck, onRemove }: De
       </div>
       {agendamentos.length === 0 && (
         <p className="p-space-md rounded-lg bg-surface-container-low/60 font-body-md text-body-md text-on-surface-variant">
-          Nenhuma apartação agendada. Use o botão “Agendar apartação” para marcar a data.
+          Nenhuma apartação agendada.{pode() ? ' Use o botão “Agendar apartação” para marcar a data.' : ''}
         </p>
       )}
       {agendamentos.length > 0 && (
@@ -73,7 +76,7 @@ export const DesmamaPlano = ({ done, agendamentos, onToggleCheck, onRemove }: De
                 <span className="font-label-md text-label-md font-semibold text-primary">{item.tag} • {dataBr(item.date)} às {item.time}</span>
                 <span className="font-body-sm text-body-sm text-on-surface-variant">{item.curral} → {item.destination}{item.notes ? ` • ${item.notes}` : ''}</span>
               </span>
-              <button type="button" onClick={() => onRemove(item)} className="min-h-11 shrink-0 px-2 font-label-sm text-label-sm text-error hover:underline">Remover</button>
+              {pode() && <button type="button" onClick={() => onRemove(item)} className="min-h-11 shrink-0 px-2 font-label-sm text-label-sm text-error hover:underline">Remover</button>}
             </div>
           ))}
         </div>

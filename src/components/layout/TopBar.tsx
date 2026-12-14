@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { brand, novoRegistro, profile, quickActions } from '../../data/mockData';
 import { useAppSettings } from '../../hooks/useAppSettings';
+import { usePermissoes } from '../../hooks/usePermissoes';
 import type { DadosFazenda } from '../../utils/dadosFazenda';
 import { Icon } from '../ui/Icon';
 import { BuscaAnimal } from './BuscaAnimal';
@@ -33,6 +34,7 @@ const iniciais = (nome: string): string => nome
 export const TopBar = ({ dados, onAnimal, dark, onThemeToggle, onQuickAction, onMenuOpen }: TopBarProps) => {
   const { settings } = useAppSettings();
   const { pathname } = useLocation();
+  const pode = usePermissoes();
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -90,7 +92,7 @@ export const TopBar = ({ dados, onAnimal, dark, onThemeToggle, onQuickAction, on
             <Icon name={dark ? 'light_mode' : 'dark_mode'} size={20} />
           </button>
 
-          {pathname !== '/' && <div className="relative" ref={menuRef}>
+          {pathname !== '/' && pode() && <div className="relative" ref={menuRef}>
             <button
               type="button"
               onClick={() => setMenuOpen((current) => !current)}
@@ -111,7 +113,7 @@ export const TopBar = ({ dados, onAnimal, dark, onThemeToggle, onQuickAction, on
                   <span className="block font-body-sm text-body-sm text-on-surface-variant">{novoRegistro.subtitle}</span>
                 </div>
                 <div className="flex flex-col gap-1 py-space-sm">
-                  {quickActions.map((action) => (
+                  {quickActions.filter((action) => pode(action.exige)).map((action) => (
                     <button
                       key={action.id}
                       type="button"

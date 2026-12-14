@@ -11,6 +11,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useAppToast } from '../hooks/useAppToast';
 import { useDadosFazenda } from '../hooks/useDadosFazenda';
+import { usePermissoes } from '../hooks/usePermissoes';
 import { contarExemplos } from '../utils/dadosFazenda';
 import { atividadesRecentes, indicadoresInicio, prioridadesDeHoje, type Atividade } from '../utils/indicadores';
 import { dataBr } from '../utils/numeros';
@@ -32,6 +33,7 @@ const COLUNAS: readonly Coluna<Atividade>[] = [
 ];
 
 export const VisaoGeralPage = () => {
+  const pode = usePermissoes();
   const { settings } = useAppSettings();
   const { showToast } = useAppToast();
   const dados = useDadosFazenda();
@@ -42,9 +44,9 @@ export const VisaoGeralPage = () => {
 
   const atividades = useMemo(() => {
     const termo = query.trim().toLowerCase();
-    return atividadesRecentes(dados).filter((item) => (aba === 'todos' || item.tipo === aba)
+    return atividadesRecentes(dados, pode('verDinheiro')).filter((item) => (aba === 'todos' || item.tipo === aba)
       && (!termo || [item.brinco, item.titulo, item.valor, item.detalhe].some((texto) => texto.toLowerCase().includes(termo))));
-  }, [aba, dados, query]);
+  }, [aba, dados, pode, query]);
 
   const relatorio = useMemo(() => ({
     title: 'Últimos registros da fazenda',
@@ -66,8 +68,8 @@ export const VisaoGeralPage = () => {
           Há {exemplos} registros de exemplo nas contas. Para usar só os seus dados, apague os exemplos em <Link to="/configuracoes" className="font-semibold underline">Configurações</Link>.
         </p>
       )}
-      <QuickActions onAction={(id) => window.dispatchEvent(new CustomEvent('boinamao:quick-action', { detail: id }))} />
-      <KpiCards kpis={indicadoresInicio(dados)} />
+      {pode() && <QuickActions onAction={(id) => window.dispatchEvent(new CustomEvent('boinamao:quick-action', { detail: id }))} />}
+      <KpiCards kpis={indicadoresInicio(dados).filter((item) => item.id !== 'saldo' || pode('verDinheiro'))} />
 
       <section className="card-surface p-space-md">
         <h2 className="font-headline-sm text-headline-sm text-primary">Prioridades de hoje</h2>

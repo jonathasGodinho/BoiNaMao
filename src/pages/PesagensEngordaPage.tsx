@@ -18,6 +18,7 @@ import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { useRegistroOffline } from '../hooks/useOfflineSync';
 import { usePersistentState } from '../hooks/usePersistentState';
 import { useVendaLote } from '../hooks/useVendaLote';
+import { usePermissoes } from '../hooks/usePermissoes';
 import { CHAVES } from '../utils/armazenamento';
 import { erroDePeso } from '../utils/limites';
 import { diasEntre } from '../utils/datas';
@@ -65,6 +66,7 @@ const COLUNAS: readonly Coluna<WeighingRecord>[] = [
 ];
 
 export const PesagensEngordaPage = () => {
+  const pode = usePermissoes();
   const navigate = useNavigate();
   const { showToast } = useAppToast();
   const registrar = useRegistroOffline();
@@ -196,7 +198,7 @@ export const PesagensEngordaPage = () => {
 
   const acoes = (item: WeighingRecord): readonly AcaoLinha[] => [
     { label: 'Pesar', icon: 'scale', tom: 'principal', onClick: () => setPesar(item.tag) },
-    { label: 'Ficha', icon: 'badge', onClick: () => setDetalheId(item.id) },
+    { label: 'Ficha', icon: 'badge', exige: 'consulta', onClick: () => setDetalheId(item.id) },
   ];
 
   const secoes = useMemo<readonly DetailSection[]>(() => detalhe ? [
@@ -228,13 +230,13 @@ export const PesagensEngordaPage = () => {
         descricao="Peso e ganho por dia dos animais em recria e engorda."
         acoes={[
           { label: 'Nova pesagem', icon: 'scale', onClick: () => setPesar('') },
-          { label: 'Vender lote', icon: 'sell', onClick: () => vendaLote.abrir() },
-          { label: 'Exportar PDF', icon: 'picture_as_pdf', onClick: exportarPdf },
-          { label: 'Planilha', icon: 'file_download', onClick: exportarCsv },
+          { label: 'Vender lote', icon: 'sell', exige: 'vender', onClick: () => vendaLote.abrir() },
+          { label: 'Exportar PDF', icon: 'picture_as_pdf', exige: 'consulta', onClick: exportarPdf },
+          { label: 'Planilha', icon: 'file_download', exige: 'consulta', onClick: exportarCsv },
         ]}
       />
       <KpiCards kpis={indicadoresEngorda(pesagens)} />
-      <PhaseBanner total={grupo.length} onViewGroup={() => setGrupoAberto(true)} onSimulate={venderGrupo} />
+      <PhaseBanner total={grupo.length} onViewGroup={() => setGrupoAberto(true)} onSimulate={pode('vender') ? venderGrupo : undefined} />
       <FilterBar
         tabs={ABAS.map((item) => ({ ...item, badge: String(pesagens.filter(item.inclui).length) }))}
         active={aba}
@@ -271,7 +273,8 @@ export const PesagensEngordaPage = () => {
         onToggleAgendamento={alternarAgendamento}
         onWeigh={(animal) => { setGrupoAberto(false); setPesar(animal.tag); }}
         onExport={exportarGrupo}
-        onSimulate={venderGrupo}
+        onSimulate={pode('vender') ? venderGrupo : undefined}
+        podeLancar={pode()}
       />
       <VendaLoteDrawer venda={vendaLote} dados={dados} />
       <DetailDrawer
@@ -279,7 +282,7 @@ export const PesagensEngordaPage = () => {
         title={detalhe ? `Animal ${detalhe.tag}` : 'Animal'}
         subtitle={detalhe?.breed}
         sections={secoes}
-        footer={detalhe && (
+        footer={detalhe && pode() && (
           <div className="flex w-full gap-space-sm">
             <button type="button" onClick={() => irParaSaude('atendimento', detalhe.tag)} className="min-h-11 flex-1 rounded-lg bg-surface-container-lowest py-2.5 font-label-md text-label-md text-primary hover:bg-surface-container">
               Registrar atendimento

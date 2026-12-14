@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EVENTO_DADOS, gravar, ler } from '../utils/armazenamento';
-import { CHAVE_HISTORICO, contarPendentes, ehChaveDaNuvem, sincronizar, textoDoErro } from '../utils/nuvem';
+import { CHAVE_HISTORICO, contarPendentes, ehChaveDaNuvem, lerConta, sairPorFaltaDeAcesso, sincronizar, textoDoErro } from '../utils/nuvem';
 import { plural } from '../utils/numeros';
 import { useAuth } from './useAuth';
 
@@ -42,11 +42,16 @@ const carregarHistorico = (): readonly LancamentoFeito[] => {
   return Array.isArray(itens) ? itens.filter((item) => item && typeof item.id === 'string' && typeof item.titulo === 'string').slice(0, MAXIMO_HISTORICO) : [];
 };
 
+/** Quem não vê o dinheiro também não vê, nem guarda, vendas e custos na lista dos últimos feitos. */
+const visiveis = (itens: readonly LancamentoFeito[]): readonly LancamentoFeito[] =>
+  lerConta()?.permissoes?.dinheiro === false ? itens.filter((item) => item.modulo !== 'Dinheiro') : itens;
+
 const OfflineSyncContext = createContext<OfflineSyncContextValue | null>(null);
 
 export const OfflineSyncProvider = ({ children }: { readonly children: ReactNode }) => {
   const { conta } = useAuth();
   const fazenda = conta?.fazenda ?? null;
+  const veDinheiro = conta?.permissoes?.dinheiro !== false;
   const [semInternet, setSemInternet] = useState<boolean>(() => !navigator.onLine);
   const [historico, setHistorico] = useState<readonly LancamentoFeito[]>(carregarHistorico);
   const [ultimoEnvio, setUltimoEnvio] = useState<string | null>(() => window.localStorage.getItem(ULTIMO_ENVIO));
@@ -56,16 +61,21 @@ export const OfflineSyncProvider = ({ children }: { readonly children: ReactNode
   const emCurso = useRef(false);
 
   const enviarAgora = useCallback(async () => {
-    if (!fazenda || emCurso.current || !navigator.onLine) return;
+    const atual = lerConta();
+    if (!fazenda || !atual || emCurso.current || !navigator.onLine) return;
     emCurso.current = true;
     setEnviando(true);
     try {
-      await sincronizar(fazenda);
+      await sincronizar(atual);
       const agora = new Date().toISOString();
       window.localStorage.setItem(ULTIMO_ENVIO, agora);
       setUltimoEnvio(agora);
       setErro('');
     } catch (falha) {
+      if (await sairPorFaltaDeAcesso(falha)) {
+        window.location.assign('/');
+        return;
+      }
       setErro(textoDoErro(falha));
     } finally {
       emCurso.current = false;
@@ -73,6 +83,15 @@ export const OfflineSyncProvider = ({ children }: { readonly children: ReactNode
       setPendentes(contarPendentes());
     }
   }, [fazenda]);
+
+  useEffect(() => {
+    if (veDinheiro) return;
+    setHistorico((current) => {
+      const novo = visiveis(current);
+      if (novo.length !== current.length) gravar(CHAVE_HISTORICO, novo);
+      return novo;
+    });
+  }, [veDinheiro]);
 
   useEffect(() => {
     const atualizar = () => setSemInternet(!navigator.onLine);

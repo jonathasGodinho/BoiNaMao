@@ -16,6 +16,7 @@ import { useAppToast } from '../hooks/useAppToast';
 import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { useRegistroOffline } from '../hooks/useOfflineSync';
 import { usePersistentState } from '../hooks/usePersistentState';
+import { usePermissoes } from '../hooks/usePermissoes';
 import { CHAVES } from '../utils/armazenamento';
 import { causasDeBaixa, indicadoresSaude, resumoSaude, vacinaPendente } from '../utils/indicadores';
 import { dataBr, hojeIso, plural } from '../utils/numeros';
@@ -44,6 +45,7 @@ const COLUNAS: readonly Coluna<SaudeRecord>[] = [
 ];
 
 export const MortalidadeSaudePage = () => {
+  const pode = usePermissoes();
   const { showToast } = useAppToast();
   const registrar = useRegistroOffline();
   const dados = useDadosFazenda();
@@ -211,8 +213,8 @@ export const MortalidadeSaudePage = () => {
       { label: 'Baixa', icon: 'report', tom: 'perigo' as const, onClick: () => setFormulario({ tipo: 'baixa', tag: item.tag }) },
     ] : []),
     ...(listas.vacinas.includes(item) ? [{ label: 'Vacina aplicada', icon: 'vaccines', tom: 'principal' as const, onClick: () => concluir(item) }] : []),
-    ...(ehBaixa(item) ? [{ label: 'Desfazer', icon: 'undo', onClick: () => desfazerBaixa(item) }] : []),
-    { label: 'Ficha', icon: 'description', onClick: () => setDetalhe(item) },
+    ...(ehBaixa(item) ? [{ label: 'Desfazer', icon: 'undo', exige: 'apagar' as const, onClick: () => desfazerBaixa(item) }] : []),
+    { label: 'Ficha', icon: 'description', exige: 'consulta', onClick: () => setDetalhe(item) },
   ];
 
   const secoes = useMemo<readonly DetailSection[]>(() => detalhe ? [
@@ -250,7 +252,7 @@ export const MortalidadeSaudePage = () => {
           { label: 'Lançar vacina', icon: 'vaccines', onClick: () => setVacina('') },
           { label: 'Registrar baixa', icon: 'report', onClick: () => setFormulario({ tipo: 'baixa', tag: '' }) },
           { label: 'Novo protocolo', icon: 'fact_check', onClick: () => setProtocolo('novo') },
-          { label: 'Exportar PDF', icon: 'picture_as_pdf', onClick: exportar },
+          { label: 'Exportar PDF', icon: 'picture_as_pdf', exige: 'consulta', onClick: exportar },
         ]}
       />
       <KpiCards kpis={indicadoresSaude(dados)} />
@@ -281,7 +283,7 @@ export const MortalidadeSaudePage = () => {
         subtitle={detalhe?.diagnosis}
         icon="description"
         sections={secoes}
-        footer={detalhe && !ehBaixa(detalhe) ? (
+        footer={detalhe && !ehBaixa(detalhe) && pode('apagar') ? (
           <button type="button" onClick={() => apagarRegistro(detalhe)} className="min-h-11 w-full rounded-lg bg-surface-container-lowest py-2.5 font-label-md text-label-md text-error hover:bg-surface-container">
             Apagar registro lançado errado
           </button>

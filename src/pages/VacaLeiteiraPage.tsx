@@ -17,6 +17,7 @@ import { useAppToast } from '../hooks/useAppToast';
 import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { useRegistroOffline } from '../hooks/useOfflineSync';
 import { usePersistentState } from '../hooks/usePersistentState';
+import { usePermissoes } from '../hooks/usePermissoes';
 import { CHAVES } from '../utils/armazenamento';
 import { avisoDeOrdenha } from '../utils/limites';
 import { diasAtras } from '../utils/datas';
@@ -52,6 +53,7 @@ const VIRA_VACA = ['matriz', 'saude', 'cadastro'] as const;
 const SITUACAO_CADASTRO: Readonly<Record<string, SituacaoVaca>> = { 'Em lactação': 'lactacao', Seca: 'secas', 'Pré-parto': 'parto' };
 
 export const VacaLeiteiraPage = () => {
+  const pode = usePermissoes();
   const navigate = useNavigate();
   const { showToast } = useAppToast();
   const registrar = useRegistroOffline();
@@ -163,7 +165,7 @@ export const VacaLeiteiraPage = () => {
   }, [filtradas, vacas.length]);
 
   const acoes = (vaca: VacaVista): readonly AcaoLinha[] => [
-    { label: 'Ficha', icon: 'badge', onClick: () => setDetalheId(vaca.id) },
+    { label: 'Ficha', icon: 'badge', exige: 'consulta', onClick: () => setDetalheId(vaca.id) },
     { label: 'Corrigir', icon: 'edit', onClick: () => setCorrigir(vaca.tag) },
   ];
 
@@ -190,7 +192,7 @@ export const VacaLeiteiraPage = () => {
         acoes={[
           { label: 'Ordenha do dia', icon: 'local_drink', onClick: () => setOrdenha({}) },
           { label: 'Cadastrar vaca', icon: 'pets', onClick: () => setCadastro(true) },
-          { label: 'PDF das vacas', icon: 'picture_as_pdf', onClick: exportarVacas },
+          { label: 'PDF das vacas', icon: 'picture_as_pdf', exige: 'consulta', onClick: exportarVacas },
         ]}
       />
       <KpiCards kpis={indicadoresLeite(ordenhas)} />
@@ -227,7 +229,7 @@ export const VacaLeiteiraPage = () => {
         title={detalhe ? `Vaca ${detalhe.tag}` : 'Vaca'}
         subtitle={detalhe?.breed}
         sections={secoes}
-        footer={detalhe && (
+        footer={detalhe && pode() && (
           <div className="flex w-full flex-col gap-space-sm">
             <label className="flex flex-col gap-1 font-label-sm text-label-sm text-on-surface-variant">
               Mudar situação

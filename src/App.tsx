@@ -1,5 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import type { ReactElement } from 'react';
 import { useAuth } from './hooks/useAuth';
+import { usePermissoes } from './hooks/usePermissoes';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { AppLayout } from './components/layout/AppLayout';
 import { VisaoGeralPage } from './pages/VisaoGeralPage';
@@ -13,6 +15,8 @@ import { CustosVendasPage } from './pages/CustosVendasPage';
 import { LucroPage } from './pages/LucroPage';
 import { ConfiguracoesPage } from './pages/ConfiguracoesPage';
 
+/** Vendas, custos e lucro: só para quem pode ver o dinheiro. */
+const SoDinheiro = ({ children }: { readonly children: ReactElement }) => usePermissoes()('verDinheiro') ? children : <Navigate to="/" replace />;
 
 export const App = () => {
   const { autenticado, entrarSemConta } = useAuth();
@@ -32,8 +36,8 @@ export const App = () => {
           <Route path="pesagens-engorda" element={<PesagensEngordaPage />} />
           <Route path="mortalidade-saude" element={<MortalidadeSaudePage />} />
           <Route path="alertas-desmama" element={<AlertasDesmamaPage />} />
-          <Route path="custos-vendas" element={<CustosVendasPage />} />
-          <Route path="lucro" element={<LucroPage />} />
+          <Route path="custos-vendas" element={<SoDinheiro><CustosVendasPage /></SoDinheiro>} />
+          <Route path="lucro" element={<SoDinheiro><LucroPage /></SoDinheiro>} />
           <Route path="configuracoes" element={<ConfiguracoesPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

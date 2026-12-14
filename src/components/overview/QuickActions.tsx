@@ -1,4 +1,5 @@
 import { quickActions } from '../../data/mockData';
+import { usePermissoes } from '../../hooks/usePermissoes';
 import { Icon } from '../ui/Icon';
 
 export interface QuickActionsProps {
@@ -12,9 +13,12 @@ const COR_ICONE: Readonly<Record<string, string>> = {
   tertiary: 'bg-surface-container text-primary',
 };
 
-export const QuickActions = ({ onAction }: QuickActionsProps) => (
+export const QuickActions = ({ onAction }: QuickActionsProps) => {
+  const pode = usePermissoes();
+
+  return (
   <section className="grid grid-cols-2 gap-space-sm md:grid-cols-4" aria-label="Registrar">
-    {quickActions.map((action) => {
+    {quickActions.filter((action) => pode(action.exige)).map((action) => {
       const principal = action.variant === 'primary';
       return (
         <button
@@ -39,6 +43,7 @@ export const QuickActions = ({ onAction }: QuickActionsProps) => (
       );
     })}
   </section>
-);
+  );
+};
 
 export default QuickActions;

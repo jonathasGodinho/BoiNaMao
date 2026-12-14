@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { usePermissoes, type Exige } from '../../hooks/usePermissoes';
 import { plural } from '../../utils/numeros';
 import { Icon } from './Icon';
 import { Pagination } from './Pagination';
@@ -13,6 +14,8 @@ export interface AcaoLinha {
   readonly icon: string;
   readonly onClick: () => void;
   readonly tom?: 'principal' | 'perigo';
+  /** Sem isto, a ação é de lançar e some para quem só consulta. */
+  readonly exige?: Exige;
 }
 
 export interface DataTableProps<T> {
@@ -51,12 +54,15 @@ const Acoes = ({ acoes }: { readonly acoes: readonly AcaoLinha[] }) => (
 );
 
 /** Tabela em telas largas e cartões no celular e no tablet, sem rolagem para o lado. */
-export const DataTable = <T,>({ itens, chave, colunas, acoes, vazio, nome, rodape }: DataTableProps<T>) => {
+export const DataTable = <T,>({ itens, chave, colunas, acoes: todasAcoes, vazio, nome, rodape }: DataTableProps<T>) => {
+  const pode = usePermissoes();
   const [page, setPage] = useState(1);
   const totalPages = Math.max(1, Math.ceil(itens.length / POR_PAGINA));
   const atual = Math.min(page, totalPages);
   const visiveis = itens.slice((atual - 1) * POR_PAGINA, atual * POR_PAGINA);
   const [principal, ...demais] = colunas;
+  const permitidas = (item: T): readonly AcaoLinha[] => (todasAcoes?.(item) ?? []).filter((acao) => pode(acao.exige));
+  const acoes = visiveis.some((item) => permitidas(item).length > 0) ? permitidas : undefined;
 
   return (
     <section className="card-surface overflow-hidden">

@@ -3,6 +3,7 @@ import { TIPOS_ANIMAL, type TipoAnimal } from '../../data/animais';
 import { useAppToast } from '../../hooks/useAppToast';
 import { useCatalogs } from '../../hooks/useCatalogs';
 import { useRegistroOffline } from '../../hooks/useOfflineSync';
+import { usePermissoes } from '../../hooks/usePermissoes';
 import type { DadosFazenda } from '../../utils/dadosFazenda';
 import { FICHA_NOVA, apagarAnimal, conferirFicha, impedeApagar, lerFicha, salvarFicha, type FichaAnimal } from '../../utils/fichaAnimal';
 import { hojeIso } from '../../utils/numeros';
@@ -22,7 +23,10 @@ const Conteudo = ({ dados, original, onClose }: { readonly dados: DadosFazenda; 
   const registrar = useRegistroOffline();
   const { catalogs } = useCatalogs();
   const [ficha, setFicha] = useState(original);
+  const pode = usePermissoes();
   const novo = !original.brinco;
+  // Custos e vendas guardam o brinco. Quem não recebe essa parte trocaria o nome do animal pela metade.
+  const brincoFixo = !novo && !pode('verDinheiro');
   const mudar = (campos: Partial<FichaAnimal>) => setFicha((atual) => ({ ...atual, ...campos }));
   const erro = conferirFicha(dados, original, ficha);
   const bloqueio = novo ? '' : impedeApagar(dados, original);
@@ -74,7 +78,8 @@ const Conteudo = ({ dados, original, onClose }: { readonly dados: DadosFazenda; 
         )}
         <label className={ROTULO}>
           Brinco
-          <input value={ficha.brinco} onChange={(event) => mudar({ brinco: event.target.value })} placeholder="Digite o brinco" required className={CAMPO} />
+          <input value={ficha.brinco} onChange={(event) => mudar({ brinco: event.target.value })} placeholder="Digite o brinco" required disabled={brincoFixo} className={CAMPO} />
+          {brincoFixo && 'Só quem vê o Dinheiro pode trocar o brinco.'}
         </label>
         {ficha.tipo !== undefined && (
           <label className={ROTULO}>
@@ -137,7 +142,7 @@ const Conteudo = ({ dados, original, onClose }: { readonly dados: DadosFazenda; 
           <p className="font-body-md text-body-md text-on-surface-variant">Peso errado? Em Engorda, toque em "Pesar" e lance de novo com a mesma data da última pesagem.</p>
         )}
         {erro && <p role="alert" className="font-body-md text-body-md text-error">{erro}</p>}
-        {!novo && (
+        {!novo && pode('apagar') && (
           <div className="mt-auto border-t border-surface-variant pt-space-md">
             {bloqueio
               ? <p className="font-body-md text-body-md text-on-surface-variant">{bloqueio}</p>

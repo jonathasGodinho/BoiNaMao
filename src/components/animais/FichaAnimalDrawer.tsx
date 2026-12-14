@@ -5,6 +5,7 @@ import { useAppToast } from '../../hooks/useAppToast';
 import { useManejoCria } from '../../hooks/useManejoCria';
 import { useRegistroOffline } from '../../hooks/useOfflineSync';
 import { usePedirPeso } from '../../hooks/usePedirPeso';
+import { usePermissoes, type Exige } from '../../hooks/usePermissoes';
 import { usePersistentState } from '../../hooks/usePersistentState';
 import { CHAVES } from '../../utils/armazenamento';
 import type { DadosFazenda } from '../../utils/dadosFazenda';
@@ -19,6 +20,8 @@ interface AcaoFicha {
   readonly label: string;
   readonly icon: string;
   readonly onClick: () => void;
+  /** Sem isto, a ação é de lançar. */
+  readonly exige?: Exige;
 }
 
 const BOTAO = 'flex min-h-12 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-center font-label-md text-label-md';
@@ -33,6 +36,8 @@ export interface FichaAnimalDrawerProps {
 /** A ficha do animal e tudo o que dá para fazer com ele. É a mesma na busca do alto e na tela Rebanho. */
 export const FichaAnimalDrawer = ({ dados, brinco, onClose }: FichaAnimalDrawerProps) => {
   const navigate = useNavigate();
+  const pode = usePermissoes();
+  const veDinheiro = pode('verDinheiro');
   const { showToast } = useAppToast();
   const registrar = useRegistroOffline();
   const pedirPeso = usePedirPeso();
@@ -59,8 +64,8 @@ export const FichaAnimalDrawer = ({ dados, brinco, onClose }: FichaAnimalDrawerP
         title: 'Venda',
         rows: [
           { label: 'Data', value: dataBr(venda.date), icon: 'calendar_month' },
-          { label: 'Comprador', value: venda.buyer, icon: 'groups' },
-          ...(valor === undefined ? [] : [{ label: 'Valor', value: moeda(valor), icon: 'payments' }]),
+          ...(veDinheiro ? [{ label: 'Comprador', value: venda.buyer, icon: 'groups' }] : []),
+          ...(valor === undefined || !veDinheiro ? [] : [{ label: 'Valor', value: moeda(valor), icon: 'payments' }]),
         ],
       }] : []),
       {
@@ -82,7 +87,7 @@ export const FichaAnimalDrawer = ({ dados, brinco, onClose }: FichaAnimalDrawerP
         rows: saude.map((item) => ({ label: `${dataBr(item.eventDate)} • ${item.event}`, value: `${item.diagnosis} • ${item.status}`, icon: 'medical_services' })),
       }] : []),
     ];
-  }, [animal, dados, saida]);
+  }, [animal, dados, saida, veDinheiro]);
 
   const ir = (rota: string) => { onClose(); navigate(rota); };
   const com = (rota: string): string => `${rota}&brinco=${encodeURIComponent(animal?.brinco ?? '')}`;
@@ -106,18 +111,19 @@ export const FichaAnimalDrawer = ({ dados, brinco, onClose }: FichaAnimalDrawerP
   };
 
   const aoPesar = saida ? null : pesar();
-  const acoes: readonly AcaoFicha[] = saida
+  const todas: readonly AcaoFicha[] = saida
     ? [saida.motivo === 'venda'
-      ? { label: 'Ver as vendas', icon: 'sell', onClick: () => ir('/custos-vendas') }
-      : { label: 'Ver as baixas', icon: 'report', onClick: () => ir('/mortalidade-saude?aba=baixas') }]
+      ? { label: 'Ver as vendas', icon: 'sell', exige: 'verDinheiro', onClick: () => ir('/custos-vendas') }
+      : { label: 'Ver as baixas', icon: 'report', exige: 'consulta', onClick: () => ir('/mortalidade-saude?aba=baixas') }]
     : [
       ...(aoPesar ? [{ label: 'Pesar', icon: 'scale', onClick: aoPesar }] : []),
       { label: 'Vacinar', icon: 'vaccines', onClick: () => ir(com('/mortalidade-saude?acao=vacina')) },
-      { label: 'Vender', icon: 'sell', onClick: () => ir(com('/custos-vendas?acao=lote')) },
+      { label: 'Vender', icon: 'sell', exige: 'vender', onClick: () => ir(com('/custos-vendas?acao=lote')) },
       { label: 'Atendimento', icon: 'medical_services', onClick: () => ir(com('/mortalidade-saude?acao=atendimento')) },
       { label: 'Dar baixa', icon: 'report', onClick: () => ir(com('/mortalidade-saude?acao=baixa')) },
       { label: 'Corrigir', icon: 'edit', onClick: () => ir(com('/rebanho?acao=corrigir')) },
     ];
+  const acoes = todas.filter((acao) => pode(acao.exige));
 
   return (
     <DetailDrawer
@@ -125,7 +131,7 @@ export const FichaAnimalDrawer = ({ dados, brinco, onClose }: FichaAnimalDrawerP
       title={animal ? `Animal ${animal.brinco}` : 'Animal'}
       subtitle={animal?.descricao}
       sections={secoes}
-      footer={(
+      footer={acoes.length > 0 && (
         <div className={`grid w-full gap-space-sm ${acoes.length > 1 ? 'grid-cols-2' : ''}`}>
           {acoes.map((acao, index) => (
             <button

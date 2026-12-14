@@ -32,6 +32,8 @@ const CHAVE_CONTA = 'boinamao-conta';
 export const CHAVE_SEM_CONTA = 'boinamao-sem-conta';
 const CHAVE_BASE = 'boinamao-nuvem-base';
 const CHAVE_COPIA = 'boinamao-copia-antes-da-conta';
+/** Vendas e custos que ainda não tinham sido enviados quando a pessoa deixou de ver o dinheiro. */
+const CHAVE_DINHEIRO = 'boinamao-copia-dinheiro';
 const CHAVE_CONFIGURACAO = 'boinamao-settings';
 const CHAVE_CADASTROS = 'boinamao-catalogs';
 export const CHAVE_HISTORICO = 'boinamao-offline-fila';
@@ -44,7 +46,35 @@ export interface Conta {
   readonly nome: string;
   readonly fazenda: string;
   readonly nomeFazenda: string;
+  /** Ausente enquanto não foi conferido: vale tudo, e o banco recusa o que não pode. */
+  readonly permissoes?: Permissoes;
 }
+
+/** O que a pessoa pode fazer. Quem decide é o painel, e o banco confere de novo (banco/002-painel.sql). */
+export interface Permissoes {
+  readonly lancar: boolean;
+  readonly apagar: boolean;
+  readonly dinheiro: boolean;
+}
+
+export const PODE_TUDO: Permissoes = { lancar: true, apagar: true, dinheiro: true };
+
+/** A pessoa na fazenda, como vem do banco. */
+interface Membro {
+  readonly fazenda_id: string;
+  readonly nome: string;
+  readonly ativo?: boolean;
+  readonly pode_lancar?: boolean;
+  readonly pode_apagar?: boolean;
+  readonly ve_dinheiro?: boolean;
+  readonly fazendas: { readonly nome: string; readonly bloqueada?: boolean } | null;
+}
+
+const permissoesDe = (membro: Membro): Permissoes => ({
+  lancar: membro.pode_lancar !== false,
+  apagar: membro.pode_lancar !== false && membro.pode_apagar !== false,
+  dinheiro: membro.ve_dinheiro !== false,
+});
 
 /** O que este aparelho e o banco tinham em comum na última conferência. */
 interface Base {
@@ -52,6 +82,8 @@ interface Base {
   readonly ultimaRevisao: number;
   /** Até a primeira conferência terminar, o que já está no banco vale mais. */
   readonly primeira?: boolean;
+  /** As vendas deste aparelho estão sem valores e os custos não vieram. */
+  readonly semDinheiro?: boolean;
   readonly resumos: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
@@ -120,6 +152,8 @@ const LISTAS: readonly Lista[] = [
 ];
 
 const DE_REGISTROS = LISTAS.slice(0, 11);
+const NOMES_DE_REGISTROS: ReadonlySet<string> = new Set(DE_REGISTROS.map((item) => item.nome));
+const DO_DINHEIRO: ReadonlySet<string> = new Set(['vendas', 'custos']);
 const CHAVES_DE_LISTAS: ReadonlySet<string> = new Set(LISTAS.map((item) => item.chave));
 export const ehChaveDaNuvem = (chave: string): boolean => CHAVES_DE_LISTAS.has(chave);
 
@@ -183,9 +217,17 @@ const mudancasDaqui = (base: Base): readonly Mudanca[] => LISTAS.flatMap((item) 
   ];
 });
 
+/** Nulo: não conta como lançamento da pessoa, porque ela não mexe nessa parte. */
+const podeEnviar = (item: Mudanca, base: Base, pode: Permissoes): boolean | null => {
+  if (DO_DINHEIRO.has(item.lista) && (base.semDinheiro || !pode.dinheiro)) return null;
+  if (!pode.lancar) return NOMES_DE_REGISTROS.has(item.lista) ? false : null;
+  return !item.apagado || pode.apagar || item.lista === 'agendamentos';
+};
+
 export const contarPendentes = (): number => {
   const base = lerBase();
-  return base ? mudancasDaqui(base).length : 0;
+  const pode = lerConta()?.permissoes ?? PODE_TUDO;
+  return base ? mudancasDaqui(base).filter((item) => podeEnviar(item, base, pode) !== null).length : 0;
 };
 
 const comResumos = (base: Base, novos: readonly { readonly lista: string; readonly id: string; readonly resumo: string | null }[]): Base => {
@@ -219,6 +261,20 @@ const buscarMudancas = async (fazenda: string, desde: number): Promise<readonly 
   for (;;) {
     const { data, error } = await nuvem.from('registros').select('lista,id,dados,apagado,revisao')
       .eq('fazenda_id', fazenda).gt('revisao', ultima).order('revisao').limit(POR_PAGINA);
+    if (error) throw error;
+    const pagina = data as readonly Linha[];
+    linhas.push(...pagina);
+    if (pagina.length < POR_PAGINA) return linhas;
+    ultima = pagina[pagina.length - 1].revisao;
+  }
+};
+
+/** Para quem não vê o dinheiro: só a data e os brincos vendidos, para eles saírem do rebanho. */
+const buscarVendasSemValores = async (desde: number): Promise<readonly Linha[]> => {
+  const linhas: Linha[] = [];
+  let ultima = Math.max(0, desde - SOBREPOSICAO);
+  for (;;) {
+    const { data, error } = await nuvem.rpc('vendas_sem_valores', { desde: ultima });
     if (error) throw error;
     const pagina = data as readonly Linha[];
     linhas.push(...pagina);
@@ -261,16 +317,64 @@ const daMesmaConta = (fazenda: string): Base | null => {
   return base?.fazenda === fazenda ? base : null;
 };
 
-const conferir = async (fazenda: string): Promise<void> => {
-  const antes = daMesmaConta(fazenda);
-  if (!antes) return;
-  const linhas = await buscarMudancas(fazenda, antes.ultimaRevisao);
+const buscarMembro = async (usuario: string): Promise<Membro | null> => {
+  const { data, error } = await nuvem.from('membros').select('*,fazendas(*)').eq('usuario', usuario).maybeSingle();
+  if (error) throw error;
+  return data as unknown as Membro | null;
+};
+
+/** Esquece o que este aparelho sabia destas listas e busca tudo de novo. */
+const recomecar = (base: Base, listas: ReadonlySet<string>): Base => ({
+  ...base,
+  ultimaRevisao: 0,
+  resumos: Object.fromEntries(Object.entries(base.resumos).filter(([nome]) => !listas.has(nome))),
+});
+
+/** Passou a ver, ou deixou de ver, o dinheiro: vendas e custos saem do aparelho e voltam do jeito certo. */
+const trocarDinheiro = (base: Base, dinheiro: boolean): Base => {
+  if (Boolean(base.semDinheiro) === !dinheiro) return base;
+  const naoEnviados = base.semDinheiro ? [] : mudancasDaqui(base).filter((item) => DO_DINHEIRO.has(item.lista) && !item.apagado);
+  if (naoEnviados.length > 0 && !gravar(CHAVE_DINHEIRO, naoEnviados)) throw new Error('SEM_ESPACO');
+  // A base muda antes das listas: lista vazia com a base antiga pareceria lista apagada.
+  const nova: Base = { ...recomecar(base, DO_DINHEIRO), primeira: true, semDinheiro: dinheiro ? undefined : true };
+  guardarBase(nova);
+  gravarJuntos([[CHAVES.vendas, []], [CHAVES.custos, []]]);
+  return nova;
+};
+
+const conferir = async (conta: Conta, deNovo = false): Promise<void> => {
+  const { fazenda } = conta;
+  if (!daMesmaConta(fazenda)) return;
+  const membro = await buscarMembro(conta.usuario);
+  if (!membro || membro.fazenda_id !== fazenda) throw new Error('SEM_ACESSO');
+  if (membro.ativo === false) throw new Error('DESLIGADO');
+  if (membro.fazendas?.bloqueada) throw new Error('BLOQUEADA');
+  const pode = permissoesDe(membro);
+  const guardada = daMesmaConta(fazenda);
+  if (!guardada) return;
+  const antes = trocarDinheiro(guardada, pode.dinheiro);
+  const atualizada: Conta = { ...conta, nome: membro.nome, nomeFazenda: membro.fazendas?.nome ?? conta.nomeFazenda, permissoes: pode };
+  if (lerConta()?.usuario === conta.usuario && JSON.stringify(atualizada) !== JSON.stringify(conta)) guardarConta(atualizada);
+  const ajustes = ler<Item>(CHAVE_CONFIGURACAO, {});
+  if (membro.nome !== conta.nome && ajustes.userName === conta.nome) gravar(CHAVE_CONFIGURACAO, { ...ajustes, userName: membro.nome });
+  const linhas = [
+    ...await buscarMudancas(fazenda, antes.ultimaRevisao),
+    ...(pode.dinheiro ? [] : await buscarVendasSemValores(antes.ultimaRevisao)),
+  ];
   // A pessoa pode ter saído, ou lançado algo, enquanto a resposta vinha.
   const atual = daMesmaConta(fazenda);
   if (!atual) return;
   const junto = juntar(atual, linhas);
   guardarBase(junto);
-  const enviar = mudancasDaqui(junto);
+  const mudancas = mudancasDaqui(junto);
+  const enviar = mudancas.filter((item) => podeEnviar(item, junto, pode));
+  const recusadas = mudancas.filter((item) => podeEnviar(item, junto, pode) === false);
+  // Apagado por quem não pode apagar: o registro volta do banco.
+  const apagadas = recusadas.filter((item) => item.apagado);
+  if (apagadas.length > 0 && !deNovo) {
+    guardarBase({ ...comResumos(junto, apagadas), ultimaRevisao: 0 });
+    return conferir(conta, true);
+  }
   for (let inicio = 0; inicio < enviar.length; inicio += POR_ENVIO) {
     const parte = enviar.slice(inicio, inicio + POR_ENVIO);
     const { error } = await nuvem.from('registros').upsert(
@@ -284,12 +388,13 @@ const conferir = async (fazenda: string): Promise<void> => {
   }
   const fim = daMesmaConta(fazenda);
   if (fim?.primeira) guardarBase({ ...fim, primeira: undefined });
+  if (recusadas.length > 0) throw new Error('SEM_PERMISSAO');
 };
 
 /** Busca o que os outros lançaram e envia o que foi lançado aqui. Uma aba por vez. */
-export const sincronizar = async (fazenda: string): Promise<void> => {
-  if ('locks' in navigator) await navigator.locks.request('boinamao-nuvem', () => conferir(fazenda));
-  else await conferir(fazenda);
+export const sincronizar = async (conta: Conta): Promise<void> => {
+  if ('locks' in navigator) await navigator.locks.request('boinamao-nuvem', () => conferir(conta));
+  else await conferir(conta);
 };
 
 /** Cada pessoa entra com um nome de usuário. O Supabase exige um endereço, então o nome ganha este final por dentro. O banco usa o mesmo. */
@@ -304,6 +409,10 @@ const enderecoDoUsuario = (usuario: string): string => {
 export const textoDoErro = (erro: unknown): string => {
   const { message = '', code = '', status } = (erro ?? {}) as { message?: string; code?: string; status?: number };
   if (message === 'SEM_ESPACO') return 'O aparelho está sem espaço para guardar os dados. Libere espaço e tente de novo.';
+  if (message === 'BLOQUEADA') return 'Acesso bloqueado. Fale com a JG Sistemas.';
+  if (message === 'DESLIGADO') return 'Seu acesso está desligado. Fale com a JG Sistemas.';
+  if (message === 'SEM_PERMISSAO') return 'Há lançamentos neste aparelho que o seu acesso não permite enviar. Fale com a JG Sistemas';
+  if (message === 'SEM_ACESSO') return 'Seu acesso a esta fazenda foi retirado. Fale com a JG Sistemas.';
   if (code === 'invalid_credentials') return 'Usuário ou senha errados.';
   if (code === 'email_not_confirmed') return 'Este usuário ainda não foi liberado. Fale com quem instalou o sistema.';
   if (status === 429 || code.startsWith('over_')) return 'Muitas tentativas seguidas. Espere alguns minutos.';
@@ -318,14 +427,18 @@ export const textoDoErro = (erro: unknown): string => {
 export const autenticar = async (usuario: string, senha: string): Promise<Conta> => {
   const { data, error } = await nuvem.auth.signInWithPassword({ email: enderecoDoUsuario(usuario), password: senha });
   if (error) throw new Error(textoDoErro(error));
-  const membro = await nuvem.from('membros').select('fazenda_id,nome,fazendas(nome)').eq('usuario', data.user.id).maybeSingle();
-  if (membro.error) throw new Error(textoDoErro(membro.error));
-  if (!membro.data) {
+  const membro = await buscarMembro(data.user.id).catch((falha: unknown) => { throw new Error(textoDoErro(falha)); });
+  const recusa = !membro ? 'Sua conta ainda não foi ligada a uma fazenda. Fale com quem instalou o sistema.'
+    : membro.ativo === false ? textoDoErro(new Error('DESLIGADO'))
+      : membro.fazendas?.bloqueada ? textoDoErro(new Error('BLOQUEADA')) : '';
+  if (!membro || recusa) {
     await nuvem.auth.signOut({ scope: 'local' });
-    throw new Error('Sua conta ainda não foi ligada a uma fazenda. Fale com quem instalou o sistema.');
+    throw new Error(recusa);
   }
-  const { fazenda_id: fazenda, nome, fazendas } = membro.data as unknown as { fazenda_id: string; nome: string; fazendas: { nome: string } };
-  return { usuario: data.user.id, login: (data.user.email ?? usuario.trim()).replace(FINAL_DO_USUARIO, ''), nome, fazenda, nomeFazenda: fazendas.nome };
+  return {
+    usuario: data.user.id, login: (data.user.email ?? usuario.trim()).replace(FINAL_DO_USUARIO, ''), nome: membro.nome,
+    fazenda: membro.fazenda_id, nomeFazenda: membro.fazendas?.nome ?? '', permissoes: permissoesDe(membro),
+  };
 };
 
 /** Lançamentos feitos neste aparelho antes de ele ter conta. */
@@ -371,9 +484,10 @@ export const conectar = async (conta: Conta, enviarDoAparelho: boolean): Promise
     guardarBase({ fazenda: conta.fazenda, ultimaRevisao: 0, primeira: true, resumos: {} });
   }
   try {
-    await sincronizar(conta.fazenda);
+    await sincronizar(conta);
   } catch (erro) {
-    throw new Error(textoDoErro(erro));
+    // Entra mesmo assim: o aviso do que não pode ser enviado aparece no menu.
+    if ((erro as Error).message !== 'SEM_PERMISSAO') throw new Error(textoDoErro(erro));
   }
   guardarConta(conta);
 };
@@ -388,6 +502,19 @@ export const desconectar = async (): Promise<void> => {
   }
   await nuvem.auth.signOut({ scope: 'local' }).catch(() => undefined);
 };
+
+const CHAVE_AVISO = 'boinamao-aviso-saida';
+
+/** O acesso foi desligado ou retirado no painel: sai da conta e deixa o motivo na tela de entrada. */
+export const sairPorFaltaDeAcesso = async (erro: unknown): Promise<boolean> => {
+  if (!['DESLIGADO', 'SEM_ACESSO'].includes((erro as Error)?.message)) return false;
+  window.sessionStorage.setItem(CHAVE_AVISO, textoDoErro(erro));
+  await desconectar();
+  return true;
+};
+
+export const avisoDeSaida = (): string => window.sessionStorage.getItem(CHAVE_AVISO) ?? '';
+export const esquecerAviso = (): void => window.sessionStorage.removeItem(CHAVE_AVISO);
 
 /** A senha mudou em outro lugar ou o acesso foi retirado: pede para entrar de novo, sem mexer nos dados. */
 nuvem.auth.onAuthStateChange((evento) => {

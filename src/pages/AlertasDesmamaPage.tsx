@@ -104,13 +104,13 @@ export const AlertasDesmamaPage = () => {
   const acoes = (cria: CriaVista): readonly AcaoLinha[] => cria.situacao === 'desmamada'
     ? [
       { label: 'Desfazer', icon: 'undo', onClick: () => desfazerDesmama(cria) },
-      { label: 'Ficha', icon: 'badge', onClick: () => setDetalheId(cria.id) },
+      { label: 'Ficha', icon: 'badge', exige: 'consulta', onClick: () => setDetalheId(cria.id) },
     ]
     : [
       { label: 'Desmamar', icon: 'task_alt', tom: 'principal', onClick: () => desmamar(cria) },
       { label: 'Pesar', icon: 'scale', onClick: () => pesar(cria) },
       { label: 'Agendar', icon: 'event', onClick: () => setAgendar(cria.calfTag) },
-      { label: 'Ficha', icon: 'badge', onClick: () => setDetalheId(cria.id) },
+      { label: 'Ficha', icon: 'badge', exige: 'consulta', onClick: () => setDetalheId(cria.id) },
     ];
 
   return (
@@ -120,7 +120,7 @@ export const AlertasDesmamaPage = () => {
         descricao="As crias entram aqui sozinhas aos 8 meses e saem quando você marca como desmamadas."
         acoes={[
           { label: 'Agendar apartação', icon: 'event', onClick: () => setAgendar('') },
-          { label: 'Exportar PDF', icon: 'picture_as_pdf', onClick: exportar },
+          { label: 'Exportar PDF', icon: 'picture_as_pdf', exige: 'consulta', onClick: exportar },
         ]}
       />
       <KpiCards kpis={indicadoresDesmama(crias)} />

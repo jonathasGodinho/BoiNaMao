@@ -1,4 +1,5 @@
 import type { SaudeProtocol } from '../../data/mockData';
+import { usePermissoes } from '../../hooks/usePermissoes';
 import { dataBr } from '../../utils/numeros';
 import { protocolosEmOrdem, situacaoProtocolo } from '../../utils/protocolos';
 import { Badge } from '../ui/Badge';
@@ -14,7 +15,10 @@ export interface SaudeIndicatorsProps {
   readonly causes: readonly { readonly label: string; readonly count: string; readonly share: number }[];
 }
 
-export const SaudeIndicators = ({ protocols, causes, onDone, onEdit, onDelete }: SaudeIndicatorsProps) => (
+export const SaudeIndicators = ({ protocols, causes, onDone, onEdit, onDelete }: SaudeIndicatorsProps) => {
+  const pode = usePermissoes();
+
+  return (
   <section className="grid grid-cols-1 xl:grid-cols-2 gap-space-md">
     <div className="bg-surface-container-lowest rounded-xl shadow-sm p-space-md">
       <div className="flex items-center gap-space-sm mb-space-md">
@@ -56,7 +60,7 @@ export const SaudeIndicators = ({ protocols, causes, onDone, onEdit, onDelete }:
         </div>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-space-sm">
-        {protocols.length === 0 && <p className="font-body-md text-body-md text-on-surface-variant">Nenhum protocolo. Use o botão "Novo protocolo", no alto da tela.</p>}
+        {protocols.length === 0 && <p className="font-body-md text-body-md text-on-surface-variant">Nenhum protocolo.{pode() ? ' Use o botão "Novo protocolo", no alto da tela.' : ''}</p>}
         {protocolosEmOrdem(protocols).map((protocol) => {
           const situacao = situacaoProtocolo(protocol);
           return (
@@ -76,9 +80,9 @@ export const SaudeIndicators = ({ protocols, causes, onDone, onEdit, onDelete }:
               </span>
               {protocol.doneAt && <span className="font-body-sm text-body-sm text-on-surface-variant">Feito em {dataBr(protocol.doneAt)}</span>}
               <span className="mt-auto flex flex-wrap gap-1.5 pt-1">
-                {protocol.date && <button type="button" onClick={() => onDone(protocol)} className={`${BOTAO} bg-primary text-on-primary hover:bg-primary/90`}><Icon name="check_circle" size={16} />Feito</button>}
-                <button type="button" onClick={() => onEdit(protocol)} className={`${BOTAO} bg-surface-container-lowest text-primary hover:bg-surface-container`}><Icon name="edit" size={16} />Corrigir</button>
-                <button type="button" onClick={() => onDelete(protocol)} className={`${BOTAO} bg-surface-container-lowest text-error hover:bg-surface-container`}><Icon name="delete" size={16} />Apagar</button>
+                {protocol.date && pode() && <button type="button" onClick={() => onDone(protocol)} className={`${BOTAO} bg-primary text-on-primary hover:bg-primary/90`}><Icon name="check_circle" size={16} />Feito</button>}
+                {pode() && <button type="button" onClick={() => onEdit(protocol)} className={`${BOTAO} bg-surface-container-lowest text-primary hover:bg-surface-container`}><Icon name="edit" size={16} />Corrigir</button>}
+                {pode('apagar') && <button type="button" onClick={() => onDelete(protocol)} className={`${BOTAO} bg-surface-container-lowest text-error hover:bg-surface-container`}><Icon name="delete" size={16} />Apagar</button>}
               </span>
             </div>
           );
@@ -86,6 +90,7 @@ export const SaudeIndicators = ({ protocols, causes, onDone, onEdit, onDelete }:
       </div>
     </div>
   </section>
-);
+  );
+};
 
 export default SaudeIndicators;

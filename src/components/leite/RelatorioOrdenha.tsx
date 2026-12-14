@@ -1,4 +1,5 @@
 import type { OrdenhaDiaria } from '../../data/mockData';
+import { usePermissoes } from '../../hooks/usePermissoes';
 import { litros } from '../../utils/numeros';
 import type { MesOrdenha } from '../../utils/ordenhaMensal';
 import { Badge } from '../ui/Badge';
@@ -20,11 +21,12 @@ export interface RelatorioOrdenhaProps {
 const MAXIMO_FALTAS = 10;
 
 export const RelatorioOrdenha = ({ meses, mes, onMes, onEditDay, onLancarDia, onExport }: RelatorioOrdenhaProps) => {
+  const pode = usePermissoes();
   if (!mes) {
     return (
       <section className="card-surface p-space-md">
         <h2 className="font-headline-sm text-headline-sm text-primary">Ordenha por mês</h2>
-        <p className="mt-1 font-body-md text-body-md text-on-surface-variant">Lance a primeira ordenha do dia para começar o mês.</p>
+        <p className="mt-1 font-body-md text-body-md text-on-surface-variant">{pode() ? 'Lance a primeira ordenha do dia para começar o mês.' : 'Nenhuma ordenha lançada ainda.'}</p>
       </section>
     );
   }
@@ -88,11 +90,11 @@ export const RelatorioOrdenha = ({ meses, mes, onMes, onEditDay, onLancarDia, on
               ? `${mes.faltam.length} dias ficaram sem ordenha lançada.`
               : (
                 <>
-                  <span>Sem ordenha lançada, toque para lançar:</span>
+                  <span>{pode() ? 'Sem ordenha lançada, toque para lançar:' : 'Dias sem ordenha lançada:'}</span>
                   {mes.faltam.map((dia) => {
                     const numero = String(dia).padStart(2, '0');
                     return (
-                      <button key={dia} type="button" aria-label={`Lançar o dia ${numero}`} onClick={() => onLancarDia(`${mes.mes}-${numero}`)} className="min-h-11 min-w-11 rounded-lg border border-on-tertiary-fixed px-2 font-semibold">
+                      <button key={dia} type="button" disabled={!pode()} aria-label={`Lançar o dia ${numero}`} onClick={() => onLancarDia(`${mes.mes}-${numero}`)} className="min-h-11 min-w-11 rounded-lg border border-on-tertiary-fixed px-2 font-semibold">
                         {numero}
                       </button>
                     );

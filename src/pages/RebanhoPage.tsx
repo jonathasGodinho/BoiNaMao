@@ -63,7 +63,7 @@ export const RebanhoPage = () => {
   ];
 
   const acoes = (item: AnimalDoGado): readonly AcaoLinha[] => [
-    { label: 'Ficha', icon: 'badge', onClick: () => setDetalhe(item.chave) },
+    { label: 'Ficha', icon: 'badge', exige: 'consulta', onClick: () => setDetalhe(item.chave) },
     { label: 'Corrigir', icon: 'edit', onClick: () => setCorrigir(item.brinco) },
   ];
 
@@ -85,7 +85,7 @@ export const RebanhoPage = () => {
         acoes={[
           { label: 'Cadastrar animal', icon: 'add_circle', onClick: () => setCorrigir('') },
           { label: 'Lançar vacina', icon: 'vaccines', onClick: () => navigate('/mortalidade-saude?acao=vacina') },
-          { label: 'Exportar PDF', icon: 'picture_as_pdf', onClick: exportar },
+          { label: 'Exportar PDF', icon: 'picture_as_pdf', exige: 'consulta', onClick: exportar },
         ]}
       />
       <FilterBar tabs={abas} active={abaAberta} onChange={setAba} query={query} onQuery={setQuery} placeholder="Buscar brinco, raça, tipo ou pasto" />

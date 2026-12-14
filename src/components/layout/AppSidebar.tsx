@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { brand, itemDoMenu, navigation, profile } from '../../data/mockData';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { useDadosFazenda } from '../../hooks/useDadosFazenda';
+import { usePermissoes } from '../../hooks/usePermissoes';
 import { situacaoEnvio, useOfflineSync } from '../../hooks/useOfflineSync';
 import { contarRebanho } from '../../utils/gado';
 import { resumoCrias } from '../../utils/indicadores';
@@ -17,6 +18,7 @@ export interface AppSidebarProps {
 export const AppSidebar = ({ open, onClose, onLogout }: AppSidebarProps) => {
   const { settings } = useAppSettings();
   const envio = useOfflineSync();
+  const pode = usePermissoes();
   const { comConta, enviando, enviarAgora, pendentes, semInternet } = envio;
   const situacao = situacaoEnvio(envio);
   const dados = useDadosFazenda();
@@ -76,7 +78,7 @@ export const AppSidebar = ({ open, onClose, onLogout }: AppSidebarProps) => {
           </div>
 
           <nav className="flex-1 px-space-md py-space-sm space-y-0.5 overflow-y-auto overscroll-contain" aria-label="Navegação principal">
-            {navigation.map((item) => (
+            {navigation.filter((item) => pode(item.exige ?? 'consulta')).map((item) => (
               <Link
                 key={item.path}
                 to={item.path}

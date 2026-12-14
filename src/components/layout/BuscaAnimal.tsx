@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { usePermissoes } from '../../hooks/usePermissoes';
 import type { DadosFazenda } from '../../utils/dadosFazenda';
 import { listarGado, listarSaidos, type AnimalDoGado } from '../../utils/gado';
 import { plural } from '../../utils/numeros';
@@ -23,6 +24,7 @@ const procurar = (animais: readonly AnimalDoGado[], termo: string): readonly Ani
 /** Busca pelo brinco, no alto de todas as telas. No celular abre pela lupa e ocupa a barra inteira. */
 export const BuscaAnimal = ({ dados, onEscolher }: BuscaAnimalProps) => {
   const navigate = useNavigate();
+  const pode = usePermissoes();
   const caixa = useRef<HTMLDivElement>(null);
   const campo = useRef<HTMLInputElement>(null);
   const [texto, setTexto] = useState('');
@@ -89,10 +91,10 @@ export const BuscaAnimal = ({ dados, onEscolher }: BuscaAnimalProps) => {
             {achados.length === 0 && (
               <div className="flex flex-col items-start gap-space-sm p-space-sm">
                 <p role="status" className="font-body-md text-body-md text-on-surface">Nenhum animal com o brinco {comBrinco(texto)}.</p>
-                <button type="button" onClick={() => { fechar(); navigate('/rebanho?acao=cadastrar'); }} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-primary px-3.5 font-label-md text-label-md text-on-primary hover:bg-primary/90">
+                {pode() && <button type="button" onClick={() => { fechar(); navigate('/rebanho?acao=cadastrar'); }} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-primary px-3.5 font-label-md text-label-md text-on-primary hover:bg-primary/90">
                   <Icon name="add_circle" size={20} />
                   Cadastrar animal
-                </button>
+                </button>}
               </div>
             )}
             <ul>

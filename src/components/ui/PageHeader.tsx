@@ -1,9 +1,12 @@
+import { usePermissoes, type Exige } from '../../hooks/usePermissoes';
 import { Icon } from './Icon';
 
 export interface AcaoCabecalho {
   readonly label: string;
   readonly icon: string;
   readonly onClick: () => void;
+  /** Sem isto, a ação é de lançar e some para quem só consulta. */
+  readonly exige?: Exige;
 }
 
 export interface PageHeaderProps {
@@ -13,7 +16,11 @@ export interface PageHeaderProps {
   readonly acoes?: readonly AcaoCabecalho[];
 }
 
-export const PageHeader = ({ titulo, descricao, acoes = [] }: PageHeaderProps) => (
+export const PageHeader = ({ titulo, descricao, acoes: todas = [] }: PageHeaderProps) => {
+  const pode = usePermissoes();
+  const acoes = todas.filter((acao) => pode(acao.exige));
+
+  return (
   <header className={`flex flex-col gap-space-md ${acoes.length > 3 ? '' : 'xl:flex-row xl:items-end xl:justify-between'}`}>
     <div className="min-w-0">
       <h1 className="font-headline-lg-mobile text-headline-lg-mobile text-primary sm:font-headline-lg sm:text-headline-lg">{titulo}</h1>
@@ -35,6 +42,7 @@ export const PageHeader = ({ titulo, descricao, acoes = [] }: PageHeaderProps) =
       ))}
     </div>
   </header>
-);
+  );
+};
 
 export default PageHeader;
