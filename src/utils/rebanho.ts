@@ -224,7 +224,7 @@ export const conferirMae = (dados: FontesDoRebanho, mae: string, cria: string, n
   if (ehMacho(dados, mae)) return negar(`${brinco} é macho e não pode ser a mãe. Confira o brinco.`);
   if (!nascimento) return { ajuda: animal?.descricao ?? '', erro: '' };
   if (animal?.saida && animal.saida.data < nascimento) return negar(`${brinco} já tinha saído do rebanho neste dia: ${textoSaida(animal.saida)}.`);
-  const nasceu = dados.crias.find((item) => mesmo(item.calfTag))?.birth ?? dados.animais.find((item) => mesmo(item.brinco))?.nascimento;
+  const nasceu = dados.crias.find((item) => mesmo(item.calfTag))?.birth ?? dados.animais.find((item) => mesmo(item.brinco) && !item.nascimentoAprox)?.nascimento;
   if (nasceu && somarMeses(nasceu, MESES_PRIMEIRA_CRIA) > nascimento) return negar(`${brinco} é nova demais para ser mãe: nasceu em ${dataBr(nasceu)}.`);
   const irmas = dados.crias
     .filter((item) => mesmo(item.motherTag) && normalizarBrinco(item.calfTag) !== normalizarBrinco(cria))

@@ -70,7 +70,7 @@ export const listarGado = (dados: DadosFazenda): readonly AnimalDoGado[] => {
       return {
         brinco: item.brinco,
         grupo: tipo === 'matriz' ? 'matrizes' : tipo === 'touro' ? 'touros' : tipo === 'novilha' || tipo === 'garrote' ? 'novilhas' : 'outros',
-        descricao: juntar(TIPOS_ANIMAL[tipo], item.raca, item.nascimento ? textoIdade(item.nascimento, hojeIso()) : ''),
+        descricao: juntar(TIPOS_ANIMAL[tipo], item.raca, item.nascimento ? `${item.nascimentoAprox ? 'aprox. ' : ''}${textoIdade(item.nascimento, hojeIso())}` : ''),
         local: item.local,
         peso: item.peso,
         ganho: null,

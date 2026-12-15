@@ -75,6 +75,7 @@ export const FichaAnimalDrawer = ({ dados, brinco, onClose }: FichaAnimalDrawerP
           ...(ficha?.raca ? [{ label: ficha.origem === 'cria' ? 'Raça da mãe' : 'Raça', value: ficha.raca, icon: 'pets' }] : []),
           ...(ficha?.mae ? [{ label: 'Mãe', value: ficha.mae, icon: 'female' }] : []),
           ...(ficha?.nascimento ? [{ label: 'Nascimento', value: dataBr(ficha.nascimento), icon: 'calendar_month' }] : []),
+          ...(ficha?.idadeTexto ? [{ label: 'Idade', value: ficha.idadeTexto, icon: 'calendar_month' }] : []),
           ...(saida ? [] : [{ label: 'Peso', value: animal.peso === null ? 'Sem peso' : textoPeso(animal.peso), icon: 'monitor_weight' }]),
           ...(animal.local ? [{ label: 'Pasto ou fase', value: animal.local, icon: 'fence' }] : []),
           ...(lote ? [{ label: 'Lote', value: lote.nome, icon: 'groups' }] : []),

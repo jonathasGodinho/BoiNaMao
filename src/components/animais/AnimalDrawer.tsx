@@ -8,6 +8,7 @@ import type { DadosFazenda } from '../../utils/dadosFazenda';
 import { FICHA_NOVA, apagarAnimal, conferirFicha, impedeApagar, lerFicha, salvarFicha, type FichaAnimal } from '../../utils/fichaAnimal';
 import { hojeIso } from '../../utils/numeros';
 import { comBrinco } from '../../utils/rebanho';
+import { marcarRecente } from '../../utils/recentes';
 import { BOTAO_NEUTRO, BOTAO_PRINCIPAL, CAMPO, Gaveta, GavetaTopo, ROTULO } from '../ui/Gaveta';
 import { Icon } from '../ui/Icon';
 
@@ -46,6 +47,7 @@ const Conteudo = ({ dados, original, onClose }: { readonly dados: DadosFazenda; 
       icone: novo ? 'pets' : 'edit',
       payload: { antes: novo ? null : original, depois: { ...ficha, brinco } },
     });
+    if (novo) marcarRecente(brinco);
     showToast(
       novo ? 'Animal cadastrado' : 'Cadastro corrigido',
       trocou ? `${original.brinco} agora é ${brinco} em todas as telas.` : `${brinco}. Salvo neste aparelho.`,
@@ -109,8 +111,24 @@ const Conteudo = ({ dados, original, onClose }: { readonly dados: DadosFazenda; 
             </select>
           </label>
         )}
+        {ficha.idadeAnos !== undefined && (
+          <fieldset className="flex flex-col gap-1">
+            <legend className={ROTULO}>Idade aproximada (se souber)</legend>
+            <div className="mt-1 grid grid-cols-2 gap-space-sm">
+              <label className="flex items-center gap-2 font-body-md text-body-md text-on-surface">
+                <input value={ficha.idadeAnos} onChange={(event) => mudar({ idadeAnos: event.target.value.replace(/\D/g, '').slice(0, 2) })} inputMode="numeric" placeholder="0" aria-label="Anos" className={`${CAMPO} text-center`} />
+                anos
+              </label>
+              <label className="flex items-center gap-2 font-body-md text-body-md text-on-surface">
+                <input value={ficha.idadeMeses} onChange={(event) => mudar({ idadeMeses: event.target.value.replace(/\D/g, '').slice(0, 2) })} inputMode="numeric" placeholder="0" aria-label="Meses" className={`${CAMPO} text-center`} />
+                meses
+              </label>
+            </div>
+            <span className="font-body-sm text-body-sm text-on-surface-variant">Ex.: novilha de 1 ano e 6 meses. Nasceu na fazenda? Use "Registrar parto", que pede a data certa.</span>
+          </fieldset>
+        )}
         {(ficha.nascimento !== undefined || ficha.peso !== undefined) && (
-          <div className="grid grid-cols-2 items-end gap-space-sm">
+          <div className={`grid items-end gap-space-sm ${ficha.nascimento !== undefined && ficha.peso !== undefined ? 'grid-cols-2' : 'grid-cols-1'}`}>
             {ficha.nascimento !== undefined && (
               <label className={ROTULO}>
                 Nascimento{original.origem === 'cria' ? '' : ' (se souber)'}

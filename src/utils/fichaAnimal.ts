@@ -5,6 +5,7 @@ import type { CriaRecord, LeiteRecord, SaudeRecord, WeighingRecord } from '../da
 import { CHAVES, gravarJuntos, ler } from './armazenamento';
 import type { DadosFazenda } from './dadosFazenda';
 import { erroDePeso, erroDePesoAoNascer } from './limites';
+import { somarMeses, textoIdade } from './datas';
 import { hojeIso, numeroBr } from './numeros';
 import { normalizarBrinco } from './pesagem';
 import { comBrinco, conferirMae, ehMacho, localizarAnimal, textoSaida } from './rebanho';
@@ -22,12 +23,37 @@ export interface FichaAnimal {
   readonly sexo?: 'M' | 'F';
   readonly mae?: string;
   readonly nascimento?: string;
+  /** Animal cadastrado (em geral comprado): a fazenda informa a idade aproximada, não a data. */
+  readonly idadeAnos?: string;
+  readonly idadeMeses?: string;
+  /** Só para mostrar na ficha: "aprox. 1 ano e 6 meses". */
+  readonly idadeTexto?: string;
   readonly peso?: string;
   readonly local?: string;
   readonly nota?: string;
 }
 
-export const FICHA_NOVA: FichaAnimal = { origem: 'cadastro', brinco: '', raca: '', tipo: 'novilha', nascimento: '', peso: '', local: '', nota: '' };
+export const FICHA_NOVA: FichaAnimal = { origem: 'cadastro', brinco: '', raca: '', tipo: 'novilha', idadeAnos: '', idadeMeses: '', peso: '', local: '', nota: '' };
+
+/** Meses completos entre o nascimento e hoje. */
+const mesesDeIdade = (nascimento: string): number => {
+  const hoje = hojeIso();
+  let meses = 0;
+  while (meses < 600 && somarMeses(nascimento, meses + 1) <= hoje) meses += 1;
+  return meses;
+};
+
+/** Idade em anos e meses, como a pessoa digita. Vazio quando não se sabe. */
+const idadeDe = (nascimento?: string): { readonly idadeAnos: string; readonly idadeMeses: string } => {
+  if (!nascimento) return { idadeAnos: '', idadeMeses: '' };
+  const meses = mesesDeIdade(nascimento);
+  return { idadeAnos: String(Math.floor(meses / 12)), idadeMeses: String(meses % 12) };
+};
+
+const inteiro = (texto?: string): number | null => {
+  const limpo = (texto ?? '').trim();
+  return /^\d{1,2}$/.test(limpo) ? Number(limpo) : null;
+};
 
 const pesoTexto = (peso: number | null): string => peso === null ? '' : String(peso).replace('.', ',');
 
@@ -45,7 +71,8 @@ export const lerFicha = (dados: DadosFazenda, brinco: string): FichaAnimal | nul
   const animal = dados.animais.find((item) => mesmo(item.brinco));
   if (animal) {
     return {
-      origem: 'cadastro', brinco: animal.brinco, raca: animal.raca, tipo: animal.tipo, nascimento: animal.nascimento ?? '',
+      origem: 'cadastro', brinco: animal.brinco, raca: animal.raca, tipo: animal.tipo, ...idadeDe(animal.nascimento),
+      ...(animal.nascimento ? { idadeTexto: `${animal.nascimentoAprox ? 'aprox. ' : ''}${textoIdade(animal.nascimento, hojeIso())}` } : {}),
       peso: pesoTexto(animal.peso), local: animal.local, nota: animal.nota,
     };
   }
@@ -89,6 +116,8 @@ export const conferirFicha = (dados: DadosFazenda, original: FichaAnimal, nova: 
     }
   }
   if (nova.nascimento && nova.nascimento > hojeIso()) return 'O nascimento não pode ser depois de hoje.';
+  if (nova.idadeAnos?.trim() && (inteiro(nova.idadeAnos) === null || (inteiro(nova.idadeAnos) ?? 0) > 30)) return 'Idade: os anos vão de 0 a 30.';
+  if (nova.idadeMeses?.trim() && (inteiro(nova.idadeMeses) === null || (inteiro(nova.idadeMeses) ?? 0) > 11)) return 'Idade: os meses vão de 0 a 11. Ex.: 1 ano e 6 meses.';
   if (original.origem === 'cria' && !nova.nascimento) return 'Digite a data de nascimento.';
   if (nova.peso?.trim() && (numeroBr(nova.peso) ?? 0) <= 0) return 'Digite o peso em kg, por exemplo 185,5.';
   if (nova.peso?.trim() && nova.peso !== original.peso) {
@@ -163,6 +192,18 @@ const corrigirCria = (item: CriaRecord, ficha: FichaAnimal): CriaRecord => {
   };
 };
 
+/** A idade digitada vira um nascimento aproximado. Sem mudar a idade, fica o que já estava. */
+const nascimentoDoCadastro = (ficha: FichaAnimal, atual?: AnimalCadastrado): Pick<AnimalCadastrado, 'nascimento' | 'nascimentoAprox'> => {
+  const antes = idadeDe(atual?.nascimento);
+  const anos = ficha.idadeAnos?.trim() ?? '';
+  const meses = ficha.idadeMeses?.trim() ?? '';
+  const igual = (Number(anos || 0) * 12 + Number(meses || 0)) === (Number(antes.idadeAnos || 0) * 12 + Number(antes.idadeMeses || 0))
+    && Boolean(anos || meses) === Boolean(atual?.nascimento);
+  if (atual && igual) return { ...(atual.nascimento ? { nascimento: atual.nascimento } : {}), ...(atual.nascimentoAprox ? { nascimentoAprox: true } : {}) };
+  if (!anos && !meses) return {};
+  return { nascimento: somarMeses(hojeIso(), -((inteiro(anos) ?? 0) * 12 + (inteiro(meses) ?? 0))), nascimentoAprox: true };
+};
+
 const paraCadastro = (ficha: FichaAnimal, atual?: AnimalCadastrado): AnimalCadastrado => {
   const peso = numeroBr(ficha.peso ?? '');
   return {
@@ -171,7 +212,7 @@ const paraCadastro = (ficha: FichaAnimal, atual?: AnimalCadastrado): AnimalCadas
     brinco: comBrinco(ficha.brinco),
     tipo: ficha.tipo ?? 'outro',
     raca: ficha.raca.trim(),
-    ...(ficha.nascimento ? { nascimento: ficha.nascimento } : {}),
+    ...nascimentoDoCadastro(ficha, atual),
     peso,
     ...(peso === null ? {} : { pesoData: peso === atual?.peso ? atual.pesoData ?? hojeIso() : hojeIso() }),
     local: ficha.local?.trim() ?? '',

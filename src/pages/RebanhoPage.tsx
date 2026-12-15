@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimalDrawer } from '../components/animais/AnimalDrawer';
 import { FichaAnimalDrawer } from '../components/animais/FichaAnimalDrawer';
@@ -8,6 +8,7 @@ import { FilterBar } from '../components/ui/FilterBar';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useAcaoUrl } from '../hooks/useAcaoUrl';
 import { useDadosFazenda } from '../hooks/useDadosFazenda';
+import { useRecentes } from '../hooks/useRecentes';
 import { GRUPOS_GADO, listarGado, textoPeso, type AnimalDoGado, type GrupoGado } from '../utils/gado';
 import { formatar, plural } from '../utils/numeros';
 import { KG_POR_ARROBA } from '../utils/pesagem';
@@ -26,6 +27,13 @@ export const RebanhoPage = () => {
   const [detalhe, setDetalhe] = useState<string | null>(null);
   const [corrigir, setCorrigir] = useState<string | null>(null);
   const gado = useMemo(() => listarGado(dados), [dados]);
+  const { recente, ultimo } = useRecentes();
+  // Cadastrou agora: volta para "Todos", sem busca, para o animal novo aparecer.
+  useEffect(() => {
+    if (!ultimo) return;
+    setAba('todos');
+    setQuery('');
+  }, [ultimo]);
 
   useAcaoUrl((parametros) => {
     if (parametros.get('acao')) setDetalhe(null);
@@ -98,6 +106,7 @@ export const RebanhoPage = () => {
         vazio="Nenhum animal neste filtro."
         nome={['animal', 'animais']}
         rodape={fora > 0 ? textoForaDaLista(fora) : undefined}
+        destaque={(item) => recente(item.brinco)}
       />
       <FichaAnimalDrawer dados={dados} brinco={detalhe} onClose={() => setDetalhe(null)} />
       <AnimalDrawer dados={dados} alvo={corrigir} onClose={() => setCorrigir(null)} />

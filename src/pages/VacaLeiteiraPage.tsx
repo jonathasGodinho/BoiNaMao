@@ -13,6 +13,8 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { leiteRecords, ordenhasDiarias } from '../data/exemplos';
 import type { LeiteRecord, OrdenhaDiaria, SituacaoVaca } from '../data/mockData';
 import { useAcaoUrl } from '../hooks/useAcaoUrl';
+import { useRecentes } from '../hooks/useRecentes';
+import { marcarRecente } from '../utils/recentes';
 import { useAppToast } from '../hooks/useAppToast';
 import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { useRegistroOffline } from '../hooks/useOfflineSync';
@@ -58,6 +60,7 @@ export const VacaLeiteiraPage = () => {
   const { showToast } = useAppToast();
   const registrar = useRegistroOffline();
   const dados = useDadosFazenda();
+  const { recente } = useRecentes();
   const { vacas, todasVacas, ordenhas } = dados;
   const [, setVacas] = usePersistentState<readonly LeiteRecord[]>(CHAVES.leite, leiteRecords);
   const [, setOrdenhas] = usePersistentState<readonly OrdenhaDiaria[]>(CHAVES.ordenhas, ordenhasDiarias);
@@ -108,6 +111,7 @@ export const VacaLeiteiraPage = () => {
       note: [`Nascida em ${dataBr(payload.birth)}`, payload.notes.trim()].filter(Boolean).join('. '),
     };
     setVacas((current) => [vaca, ...current]);
+    marcarRecente(vaca.tag);
     setCadastro(false);
     setAba('todos');
     setQuery('');
@@ -221,6 +225,7 @@ export const VacaLeiteiraPage = () => {
         vazio="Nenhuma vaca neste filtro."
         nome={['vaca', 'vacas']}
         rodape={fora > 0 ? textoForaDaLista(fora) : undefined}
+        destaque={(vaca) => recente(vaca.tag)}
       />
       <LeiteDrawer open={ordenha !== null} registro={ordenha?.registro} data={ordenha?.data} ordenhas={ordenhas} avisar={(dia, total) => avisoDeOrdenha(ordenhas, vacas.filter((vaca) => vaca.situacao === 'lactacao').length, dia, total)} onClose={() => setOrdenha(null)} onSave={salvarOrdenha} />
       <CadastroVacaDrawer open={cadastro} conferir={(brinco) => conferirBrincoNovo(dados, brinco, VIRA_VACA)} onClose={() => setCadastro(false)} onSave={salvarCadastro} />

@@ -18,6 +18,8 @@ export interface AnimalCadastrado {
   readonly raca: string;
   /** AAAA-MM-DD; vazio quando a fazenda não sabe. */
   readonly nascimento?: string;
+  /** O nascimento foi calculado pela idade aproximada (animal comprado), não é a data certa. */
+  readonly nascimentoAprox?: boolean;
   readonly peso: number | null;
   readonly pesoData?: string;
   readonly local: string;

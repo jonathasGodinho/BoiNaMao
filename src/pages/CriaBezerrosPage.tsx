@@ -11,6 +11,8 @@ import { KpiCards } from '../components/ui/KpiCards';
 import { PageHeader } from '../components/ui/PageHeader';
 import type { CriaRecord, LeiteRecord } from '../data/mockData';
 import { useAcaoUrl } from '../hooks/useAcaoUrl';
+import { useRecentes } from '../hooks/useRecentes';
+import { marcarRecente } from '../utils/recentes';
 import { useAppToast } from '../hooks/useAppToast';
 import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { useManejoCria } from '../hooks/useManejoCria';
@@ -45,6 +47,7 @@ export const CriaBezerrosPage = () => {
   const { showToast } = useAppToast();
   const registrar = useRegistroOffline();
   const dados = useDadosFazenda();
+  const { recente } = useRecentes();
   const { setCrias, pesar, desfazerDesmama } = useManejoCria();
   const { crias } = dados;
   const [formulario, setFormulario] = useState(false);
@@ -105,6 +108,7 @@ export const CriaBezerrosPage = () => {
       ...(payload.notes.trim() ? { note: payload.notes.trim() } : {}),
     };
     setCrias((current) => [registro, ...current]);
+    marcarRecente(registro.calfTag);
     // Vaca leiteira que pariu volta para a lactação, contando a partir do parto.
     const abreLactacao = mae !== undefined && mae.situacao !== 'lactacao';
     if (abreLactacao) {
@@ -115,6 +119,8 @@ export const CriaBezerrosPage = () => {
     setFormulario(false);
     setAba('todos');
     setQuery('');
+    setSafra('todas');
+    setSexo('todos');
     registrar({
       modulo: 'Cria',
       titulo: 'Parto registrado',
@@ -165,7 +171,7 @@ export const CriaBezerrosPage = () => {
           options={[{ value: 'todos', label: 'Machos e fêmeas' }, { value: 'M', label: 'Só machos' }, { value: 'F', label: 'Só fêmeas' }]}
         />
       </FilterBar>
-      <DataTable itens={filtradas} chave={(cria) => cria.id} colunas={COLUNAS} acoes={acoes} vazio="Nenhuma cria neste filtro." nome={['cria', 'crias']} />
+      <DataTable itens={filtradas} chave={(cria) => cria.id} colunas={COLUNAS} acoes={acoes} vazio="Nenhuma cria neste filtro." nome={['cria', 'crias']} destaque={(cria) => recente(cria.calfTag)} />
 
       <RegistroDrawer
         open={formulario}

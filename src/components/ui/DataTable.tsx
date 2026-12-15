@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { usePermissoes, type Exige } from '../../hooks/usePermissoes';
 import { plural } from '../../utils/numeros';
 import { Icon } from './Icon';
@@ -27,9 +27,18 @@ export interface DataTableProps<T> {
   readonly vazio: string;
   readonly nome: readonly [um: string, varios: string];
   readonly rodape?: ReactNode;
+  /** Registros cadastrados há pouco: vão para o topo, destacados, e a lista volta para a página 1. */
+  readonly destaque?: (item: T) => boolean;
 }
 
 const POR_PAGINA = 8;
+
+const Selo = () => (
+  <span className="inline-flex w-fit items-center gap-1 rounded-full bg-tertiary-fixed px-2 py-0.5 font-label-sm text-label-sm text-on-tertiary-fixed">
+    <Icon name="new_releases" size={16} />
+    Acabou de cadastrar
+  </span>
+);
 
 const TOM: Readonly<Record<string, string>> = {
   principal: 'bg-primary text-on-primary hover:bg-primary/90',
@@ -54,9 +63,15 @@ const Acoes = ({ acoes }: { readonly acoes: readonly AcaoLinha[] }) => (
 );
 
 /** Tabela em telas largas e cartões no celular e no tablet, sem rolagem para o lado. */
-export const DataTable = <T,>({ itens, chave, colunas, acoes: todasAcoes, vazio, nome, rodape }: DataTableProps<T>) => {
+export const DataTable = <T,>({ itens: todos, chave, colunas, acoes: todasAcoes, vazio, nome, rodape, destaque }: DataTableProps<T>) => {
   const pode = usePermissoes();
   const [page, setPage] = useState(1);
+  const marcados = destaque ? todos.filter(destaque) : [];
+  const itens = marcados.length > 0 && destaque ? [...marcados, ...todos.filter((item) => !destaque(item))] : todos;
+  const novos = marcados.map(chave).join('|');
+  // Cadastrou agora: mostra a primeira página, onde o registro novo está.
+  useEffect(() => { if (novos) setPage(1); }, [novos]);
+  const ehNovo = (item: T): boolean => marcados.includes(item);
   const totalPages = Math.max(1, Math.ceil(itens.length / POR_PAGINA));
   const atual = Math.min(page, totalPages);
   const visiveis = itens.slice((atual - 1) * POR_PAGINA, atual * POR_PAGINA);
@@ -79,8 +94,12 @@ export const DataTable = <T,>({ itens, chave, colunas, acoes: todasAcoes, vazio,
             </thead>
             <tbody className="font-body-md text-body-md text-on-surface">
               {visiveis.map((item) => (
-                <tr key={chave(item)} className="border-t border-outline-variant/30 hover:bg-surface-container-low/60">
-                  {colunas.map((coluna) => <td key={coluna.titulo} className="px-3 py-3 align-top">{coluna.celula(item)}</td>)}
+                <tr key={chave(item)} data-novo={ehNovo(item) || undefined} className={`border-t border-outline-variant/30 ${ehNovo(item) ? 'bg-tertiary-fixed/25' : 'hover:bg-surface-container-low/60'}`}>
+                  {colunas.map((coluna, indice) => (
+                    <td key={coluna.titulo} className="px-3 py-3 align-top">
+                      {indice === 0 && ehNovo(item) ? <span className="flex flex-col gap-1"><Selo />{coluna.celula(item)}</span> : coluna.celula(item)}
+                    </td>
+                  ))}
                   {acoes && <td className="px-3 py-2.5 align-top"><Acoes acoes={acoes(item)} /></td>}
                 </tr>
               ))}
@@ -89,7 +108,8 @@ export const DataTable = <T,>({ itens, chave, colunas, acoes: todasAcoes, vazio,
 
           <ul className="divide-y divide-outline-variant/30 xl:hidden">
             {visiveis.map((item) => (
-              <li key={chave(item)} className="flex flex-col gap-space-sm p-space-md font-body-md text-body-md text-on-surface">
+              <li key={chave(item)} data-novo={ehNovo(item) || undefined} className={`flex flex-col gap-space-sm p-space-md font-body-md text-body-md text-on-surface ${ehNovo(item) ? 'bg-tertiary-fixed/25' : ''}`}>
+                {ehNovo(item) && <Selo />}
                 {principal.celula(item)}
                 <dl className="grid grid-cols-2 gap-space-sm sm:grid-cols-3">
                   {demais.map((coluna) => (
