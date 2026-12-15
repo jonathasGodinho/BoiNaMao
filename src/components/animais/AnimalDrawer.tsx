@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { TIPOS_ANIMAL, type TipoAnimal } from '../../data/animais';
 import { useAppToast } from '../../hooks/useAppToast';
 import { useCatalogs } from '../../hooks/useCatalogs';
@@ -19,11 +20,43 @@ export interface AnimalDrawerProps {
   readonly onClose: () => void;
 }
 
+/** Boi e garrote são acompanhados na Engorda, que só mostra quem já foi pesado. */
+const VAI_PARA_ENGORDA: readonly (TipoAnimal | undefined)[] = ['boi', 'garrote'];
+
+/** Depois de cadastrar boi ou garrote: avisa que ele só entra na Engorda com a primeira pesagem. */
+const PesarAgora = ({ brinco, tipo, onClose }: { readonly brinco: string; readonly tipo: string; readonly onClose: () => void }) => {
+  const navigate = useNavigate();
+  const pesar = () => {
+    onClose();
+    navigate(`/pesagens-engorda?acao=pesagem&brinco=${encodeURIComponent(brinco)}`);
+  };
+  return (
+    <>
+      <GavetaTopo titulo="Animal cadastrado" descricao={`${tipo} ${brinco} já está no Rebanho.`} onClose={onClose} />
+      <div data-testid="pesar-agora" className="flex flex-1 flex-col gap-space-md overflow-y-auto p-space-md">
+        <p className="flex items-start gap-space-sm rounded-lg bg-tertiary-fixed/40 p-space-md font-body-md text-body-md text-on-surface">
+          <Icon name="scale" size={22} />
+          <span>Para ele aparecer na <strong>Engorda</strong>, faça a primeira pesagem. A Engorda acompanha o peso e o ganho por dia, por isso só mostra quem já foi pesado.</span>
+        </p>
+        {/* Botões logo abaixo do texto: no celular o aviso de "Animal cadastrado" cobre o rodapé por alguns segundos. */}
+        <div className="flex gap-space-sm">
+          <button type="button" onClick={onClose} className={BOTAO_NEUTRO}>Agora não</button>
+          <button type="button" onClick={pesar} className={BOTAO_PRINCIPAL}>
+            <Icon name="scale" size={18} />
+            Pesar agora
+          </button>
+        </div>
+      </div>
+    </>
+  );
+};
+
 const Conteudo = ({ dados, original, onClose }: { readonly dados: DadosFazenda; readonly original: FichaAnimal; readonly onClose: () => void }) => {
   const { showToast } = useAppToast();
   const registrar = useRegistroOffline();
   const { catalogs } = useCatalogs();
   const [ficha, setFicha] = useState(original);
+  const [cadastrado, setCadastrado] = useState<string | null>(null);
   const pode = usePermissoes();
   const novo = !original.brinco;
   // Custos e vendas guardam o brinco. Quem não recebe essa parte trocaria o nome do animal pela metade.
@@ -53,6 +86,7 @@ const Conteudo = ({ dados, original, onClose }: { readonly dados: DadosFazenda; 
       trocou ? `${original.brinco} agora é ${brinco} em todas as telas.` : `${brinco}. Salvo neste aparelho.`,
       novo ? 'pets' : 'edit',
     );
+    if (novo && VAI_PARA_ENGORDA.includes(ficha.tipo)) { setCadastrado(brinco); return; }
     onClose();
   };
 
@@ -64,6 +98,8 @@ const Conteudo = ({ dados, original, onClose }: { readonly dados: DadosFazenda; 
     showToast('Cadastro apagado', `${original.brinco} saiu de todas as telas.`, 'delete');
     onClose();
   };
+
+  if (cadastrado) return <PesarAgora brinco={cadastrado} tipo={ficha.tipo ? TIPOS_ANIMAL[ficha.tipo] : 'Animal'} onClose={onClose} />;
 
   return (
     <>

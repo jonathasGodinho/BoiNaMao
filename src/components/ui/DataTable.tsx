@@ -29,14 +29,16 @@ export interface DataTableProps<T> {
   readonly rodape?: ReactNode;
   /** Registros cadastrados há pouco: vão para o topo, destacados, e a lista volta para a página 1. */
   readonly destaque?: (item: T) => boolean;
+  /** Texto do selo dos destacados. */
+  readonly selo?: string;
 }
 
 const POR_PAGINA = 8;
 
-const Selo = () => (
+const Selo = ({ texto }: { readonly texto: string }) => (
   <span className="inline-flex w-fit items-center gap-1 rounded-full bg-tertiary-fixed px-2 py-0.5 font-label-sm text-label-sm text-on-tertiary-fixed">
     <Icon name="new_releases" size={16} />
-    Acabou de cadastrar
+    {texto}
   </span>
 );
 
@@ -63,7 +65,7 @@ const Acoes = ({ acoes }: { readonly acoes: readonly AcaoLinha[] }) => (
 );
 
 /** Tabela em telas largas e cartões no celular e no tablet, sem rolagem para o lado. */
-export const DataTable = <T,>({ itens: todos, chave, colunas, acoes: todasAcoes, vazio, nome, rodape, destaque }: DataTableProps<T>) => {
+export const DataTable = <T,>({ itens: todos, chave, colunas, acoes: todasAcoes, vazio, nome, rodape, destaque, selo = 'Acabou de cadastrar' }: DataTableProps<T>) => {
   const pode = usePermissoes();
   const [page, setPage] = useState(1);
   const marcados = destaque ? todos.filter(destaque) : [];
@@ -97,7 +99,7 @@ export const DataTable = <T,>({ itens: todos, chave, colunas, acoes: todasAcoes,
                 <tr key={chave(item)} data-novo={ehNovo(item) || undefined} className={`border-t border-outline-variant/30 ${ehNovo(item) ? 'bg-tertiary-fixed/25' : 'hover:bg-surface-container-low/60'}`}>
                   {colunas.map((coluna, indice) => (
                     <td key={coluna.titulo} className="px-3 py-3 align-top">
-                      {indice === 0 && ehNovo(item) ? <span className="flex flex-col gap-1"><Selo />{coluna.celula(item)}</span> : coluna.celula(item)}
+                      {indice === 0 && ehNovo(item) ? <span className="flex flex-col gap-1"><Selo texto={selo} />{coluna.celula(item)}</span> : coluna.celula(item)}
                     </td>
                   ))}
                   {acoes && <td className="px-3 py-2.5 align-top"><Acoes acoes={acoes(item)} /></td>}
@@ -109,7 +111,7 @@ export const DataTable = <T,>({ itens: todos, chave, colunas, acoes: todasAcoes,
           <ul className="divide-y divide-outline-variant/30 xl:hidden">
             {visiveis.map((item) => (
               <li key={chave(item)} data-novo={ehNovo(item) || undefined} className={`flex flex-col gap-space-sm p-space-md font-body-md text-body-md text-on-surface ${ehNovo(item) ? 'bg-tertiary-fixed/25' : ''}`}>
-                {ehNovo(item) && <Selo />}
+                {ehNovo(item) && <Selo texto={selo} />}
                 {principal.celula(item)}
                 <dl className="grid grid-cols-2 gap-space-sm sm:grid-cols-3">
                   {demais.map((coluna) => (

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CurralDrawer, type CurralPayload } from '../components/engorda/CurralDrawer';
 import { GrupoAnimaisDrawer } from '../components/engorda/GrupoAnimaisDrawer';
@@ -17,6 +17,7 @@ import { useAppToast } from '../hooks/useAppToast';
 import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { useRegistroOffline } from '../hooks/useOfflineSync';
 import { usePersistentState } from '../hooks/usePersistentState';
+import { useRecentes } from '../hooks/useRecentes';
 import { useVendaLote } from '../hooks/useVendaLote';
 import { usePermissoes } from '../hooks/usePermissoes';
 import { CHAVES } from '../utils/armazenamento';
@@ -26,6 +27,7 @@ import { ehRecria, ehTerminacao, faixaDeGanho, ganhoBaixo, ganhoBom, indicadores
 import { dataBr, formatar, hojeIso, numeroBr, plural } from '../utils/numeros';
 import { animaisEmAcabamento, calcularPesagem, dataAnterior, dataAtual, normalizarBrinco } from '../utils/pesagem';
 import { comBrinco, conferirBrinco, localizarAnimal, textoForaDaLista } from '../utils/rebanho';
+import { marcarRecente } from '../utils/recentes';
 import { downloadCsv, printReportPdf } from '../utils/reports';
 
 const ABAS: readonly { readonly id: string; readonly label: string; readonly icon: string; readonly inclui: (item: WeighingRecord) => boolean }[] = [
@@ -81,6 +83,13 @@ export const PesagensEngordaPage = () => {
   const [aba, setAba] = useState('todos');
   const [query, setQuery] = useState('');
   const [periodo, setPeriodo] = useState('0');
+  const { recente, ultimo } = useRecentes('pesagem');
+  // Pesou agora: volta para "Todos", sem busca, para o animal pesado aparecer no topo.
+  useEffect(() => {
+    if (!ultimo) return;
+    setAba('todos');
+    setQuery('');
+  }, [ultimo]);
   const detalhe = pesagens.find((item) => item.id === detalheId);
   const grupo = useMemo(() => animaisEmAcabamento(pesagens), [pesagens]);
   const venderGrupo = () => { setGrupoAberto(false); vendaLote.abrir(grupo.map((animal) => animal.tag)); };
@@ -172,6 +181,7 @@ export const PesagensEngordaPage = () => {
       icone: 'scale',
       payload: { ...payload, tag: brinco, phase },
     });
+    marcarRecente(brinco, 'pesagem');
     showToast(
       correcao ? 'Pesagem corrigida' : 'Pesagem salva',
       `${brinco}: ${atualizado.currentWeight}.${gmd === null ? '' : ` Ganho de ${atualizado.dailyGain}.`} Salvo neste aparelho.`,
@@ -255,6 +265,8 @@ export const PesagensEngordaPage = () => {
         vazio="Nenhum animal neste filtro."
         nome={['animal', 'animais']}
         rodape={fora > 0 ? textoForaDaLista(fora) : undefined}
+        destaque={(item) => recente(item.tag)}
+        selo="Acabou de pesar"
       />
 
       <CurralDrawer
