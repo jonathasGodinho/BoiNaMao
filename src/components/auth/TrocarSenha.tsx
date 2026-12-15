@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useAppToast } from '../../hooks/useAppToast';
-import { nuvem, textoDoErro } from '../../utils/nuvem';
+import { MINIMO_DA_SENHA as MINIMO, trocarSenha } from '../../utils/nuvem';
 
-const MINIMO = 8;
 const CAMPO = 'h-12 w-full rounded-lg bg-surface-container-low px-3 font-body-md text-body-md text-on-surface outline-none focus:ring-2 focus:ring-primary';
 const ROTULO = 'flex min-w-0 flex-1 flex-col gap-1 font-label-sm text-label-sm text-on-surface-variant';
 
@@ -18,13 +17,12 @@ export const TrocarSenha = () => {
     if (erro || !senha || repetida !== senha) return;
     setSalvando(true);
     try {
-      const { error } = await nuvem.auth.updateUser({ password: senha });
-      if (error) throw error;
+      await trocarSenha(senha);
       setSenha('');
       setRepetida('');
       showToast('Senha trocada', 'Use a senha nova na próxima vez que entrar.', 'lock');
     } catch (falha) {
-      showToast('Senha não trocada', textoDoErro(falha), 'error');
+      showToast('Senha não trocada', (falha as Error).message, 'error');
     } finally {
       setSalvando(false);
     }

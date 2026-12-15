@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { brand } from '../../data/mockData';
-import { autenticar, avisoDeSaida, conectar, contarPendentes, esquecerAviso, lancamentosSemConta, type Conta } from '../../utils/nuvem';
+import { autenticar, avisoDeSaida, conectar, contarPendentes, desistirDaTroca, esquecerAviso, lancamentosSemConta, MINIMO_DA_SENHA, precisaTrocarSenha, trocarSenha, type Conta } from '../../utils/nuvem';
 import { plural } from '../../utils/numeros';
 import { BotaoWhatsApp } from '../ui/BotaoWhatsApp';
 import { Icon } from '../ui/Icon';
@@ -23,6 +23,10 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
   const [erro, setErro] = useState(avisoDeSaida);
   /** Conta conferida, esperando a pessoa decidir sobre o que já está no aparelho. */
   const [conferida, setConferida] = useState<Conta | null>(null);
+  /** Conta com senha criada pelo painel: precisa criar uma senha própria antes de continuar. */
+  const [trocar, setTrocar] = useState<Conta | null>(null);
+  const [nova, setNova] = useState('');
+  const [repetida, setRepetida] = useState('');
   const [semConta] = useState(lancamentosSemConta);
   const [guardados] = useState(contarPendentes);
 
@@ -37,6 +41,44 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
     }
   };
 
+  const seguir = async (conta: Conta) => {
+    if (semConta > 0) {
+      setConferida(conta);
+      setOcupado('');
+    } else await ligar(conta, false);
+  };
+
+  const criarSenha = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!trocar) return;
+    const aviso = nova.length < MINIMO_DA_SENHA ? `Use pelo menos ${MINIMO_DA_SENHA} letras ou números.`
+      : repetida !== nova ? 'As duas senhas estão diferentes.'
+        : nova === senha ? 'Crie uma senha diferente da que você recebeu.' : '';
+    setErro(aviso);
+    if (aviso) return;
+    setOcupado('Salvando a senha...');
+    try {
+      await trocarSenha(nova);
+      setTrocar(null);
+      setSenha('');
+      setNova('');
+      setRepetida('');
+      await seguir(trocar);
+    } catch (falha) {
+      setErro((falha as Error).message);
+      setOcupado('');
+    }
+  };
+
+  const voltar = async () => {
+    await desistirDaTroca();
+    setTrocar(null);
+    setSenha('');
+    setNova('');
+    setRepetida('');
+    setErro('');
+  };
+
   const entrar = async (event: FormEvent) => {
     event.preventDefault();
     setOcupado('Entrando...');
@@ -45,10 +87,10 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
     try {
       const conta = await autenticar(usuario, senha);
       window.localStorage.setItem(ULTIMO_USUARIO, conta.login);
-      if (semConta > 0) {
-        setConferida(conta);
+      if (await precisaTrocarSenha()) {
+        setTrocar(conta);
         setOcupado('');
-      } else await ligar(conta, false);
+      } else await seguir(conta);
     } catch (falha) {
       setErro((falha as Error).message);
       setOcupado('');
@@ -79,6 +121,30 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
             <button type="button" disabled={Boolean(ocupado)} onClick={() => void ligar(conferida, false)} className={SECUNDARIO}>Não, eram só testes</button>
             <p className="font-body-sm text-body-sm text-on-surface-variant">Nos dois casos, uma cópia fica guardada neste aparelho.</p>
           </section>
+        ) : trocar ? (
+          <form onSubmit={(event) => void criarSenha(event)} data-testid="criar-senha" className="mt-space-lg flex w-full flex-col gap-space-md text-left">
+            <h2 className="font-headline-sm text-headline-sm text-primary">Crie sua senha</h2>
+            <p className="font-body-md text-body-md text-on-surface-variant">
+              Olá, {trocar.nome}. Esta senha foi criada pelo suporte. Para sua segurança, crie uma senha só sua antes de continuar. Use pelo menos {MINIMO_DA_SENHA} letras ou números.
+            </p>
+            <label className="flex flex-col gap-1 font-label-md text-label-md text-on-surface">
+              Senha nova
+              <input type={mostrar ? 'text' : 'password'} required autoComplete="new-password" value={nova} onChange={(event) => setNova(event.target.value)} className={CAMPO} />
+            </label>
+            <label className="flex flex-col gap-1 font-label-md text-label-md text-on-surface">
+              Repita a senha nova
+              <input type={mostrar ? 'text' : 'password'} required autoComplete="new-password" value={repetida} onChange={(event) => setRepetida(event.target.value)} className={CAMPO} />
+            </label>
+            <button type="button" onClick={() => setMostrar((atual) => !atual)} className="flex items-center gap-1 self-start font-label-md text-label-md text-primary">
+              <Icon name={mostrar ? 'visibility_off' : 'visibility'} size={20} />
+              {mostrar ? 'Esconder as senhas' : 'Mostrar as senhas'}
+            </button>
+            <button type="submit" disabled={Boolean(ocupado)} className={PRINCIPAL}>
+              <Icon name="lock" size={22} />
+              {ocupado || 'Salvar e entrar'}
+            </button>
+            <button type="button" disabled={Boolean(ocupado)} onClick={() => void voltar()} className={SECUNDARIO}>Voltar</button>
+          </form>
         ) : (
           <form onSubmit={(event) => void entrar(event)} className="mt-space-lg flex w-full flex-col gap-space-md text-left">
             {guardados > 0 && (
@@ -109,7 +175,7 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
         {erro && <p role="alert" className="mt-space-md w-full rounded-lg bg-error-container p-space-sm text-left font-body-md text-body-md text-on-error-container">{erro}</p>}
         {erro.includes('WhatsApp') && <div className="mt-space-sm flex w-full flex-col"><BotaoWhatsApp mensagem="Olá! Preciso liberar meu acesso ao Boi na Mão." /></div>}
 
-        {!conferida && guardados === 0 && (
+        {!conferida && !trocar && guardados === 0 && (
           <button type="button" data-testid="login-button" onClick={onSemConta} disabled={Boolean(ocupado)} className={`${SECUNDARIO} mt-space-md`}>
             {semConta > 0 ? 'Continuar sem conta, só neste aparelho' : 'Conhecer com dados de exemplo'}
           </button>

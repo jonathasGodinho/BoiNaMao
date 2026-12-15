@@ -493,6 +493,25 @@ export const autenticar = async (usuario: string, senha: string): Promise<Conta>
   };
 };
 
+export const MINIMO_DA_SENHA = 8;
+
+/** Senha criada pelo painel: a pessoa cria uma senha só dela antes de usar o sistema. */
+export const precisaTrocarSenha = async (): Promise<boolean> => {
+  const { data } = await nuvem.auth.getSession();
+  return data.session?.user.user_metadata?.trocar_senha === true;
+};
+
+/** Troca a senha e tira o pedido de troca que o painel deixou. */
+export const trocarSenha = async (senha: string): Promise<void> => {
+  const { error } = await nuvem.auth.updateUser({ password: senha, data: { trocar_senha: false } });
+  if (error) throw new Error(textoDoErro(error));
+};
+
+/** Desiste de criar a senha agora: volta para a tela de entrada sem ficar com a conta aberta. */
+export const desistirDaTroca = async (): Promise<void> => {
+  await nuvem.auth.signOut({ scope: 'local' }).catch(() => undefined);
+};
+
 /** Lançamentos feitos neste aparelho antes de ele ter conta. */
 export const lancamentosSemConta = (): number => lerBase()
   ? 0
