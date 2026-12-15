@@ -14,8 +14,10 @@ import { useAppToast } from '../hooks/useAppToast';
 import { useAuth } from '../hooks/useAuth';
 import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { usePermissoes } from '../hooks/usePermissoes';
+import { useSemConferir } from '../hooks/useSemConferir';
 import { contarExemplos } from '../utils/dadosFazenda';
 import { atividadesRecentes, indicadoresInicio, prioridadesDeHoje, type Atividade } from '../utils/indicadores';
+import { LIMITE_SEM_INTERNET } from '../utils/nuvem';
 import { dataBr, plural } from '../utils/numeros';
 import { printReportPdf, shareReportText } from '../utils/reports';
 
@@ -38,6 +40,7 @@ export const VisaoGeralPage = () => {
   const pode = usePermissoes();
   const { settings } = useAppSettings();
   const vencida = useAuth().conta?.vencida;
+  const semConferir = useSemConferir();
   const { showToast } = useAppToast();
   const dados = useDadosFazenda();
   const [aba, setAba] = useState('todos');
@@ -73,6 +76,11 @@ export const VisaoGeralPage = () => {
           </p>
           <BotaoWhatsApp mensagem="Olá! Quero regularizar a mensalidade do Boi na Mão." />
         </div>
+      )}
+      {semConferir >= LIMITE_SEM_INTERNET - 3 && (
+        <p role="status" className="rounded-lg bg-tertiary-fixed px-space-md py-2.5 font-body-md text-body-md text-on-tertiary-fixed">
+          Faz {semConferir} dias que este aparelho não se conecta à internet. Conecte em até {plural(Math.max(1, LIMITE_SEM_INTERNET - semConferir), 'dia', 'dias')} para continuar usando.
+        </p>
       )}
       {exemplos > 0 && (
         <p className="rounded-lg bg-tertiary-fixed px-space-md py-2.5 font-body-md text-body-md text-on-tertiary-fixed">

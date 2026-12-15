@@ -2,6 +2,9 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { useAuth } from './hooks/useAuth';
 import { usePermissoes } from './hooks/usePermissoes';
+import { useSemConferir } from './hooks/useSemConferir';
+import { LIMITE_SEM_INTERNET } from './utils/nuvem';
+import { PrecisaInternet } from './components/auth/PrecisaInternet';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { AppLayout } from './components/layout/AppLayout';
 import { VisaoGeralPage } from './pages/VisaoGeralPage';
@@ -19,10 +22,15 @@ import { ConfiguracoesPage } from './pages/ConfiguracoesPage';
 const SoDinheiro = ({ children }: { readonly children: ReactElement }) => usePermissoes()('verDinheiro') ? children : <Navigate to="/" replace />;
 
 export const App = () => {
-  const { autenticado, entrarSemConta } = useAuth();
+  const { autenticado, conta, entrarSemConta } = useAuth();
+  const semConferir = useSemConferir();
 
   if (!autenticado) {
     return <LoginScreen onSemConta={entrarSemConta} />;
+  }
+
+  if (conta && semConferir >= LIMITE_SEM_INTERNET) {
+    return <PrecisaInternet />;
   }
 
   return (

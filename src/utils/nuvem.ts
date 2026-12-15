@@ -198,8 +198,38 @@ const guardarConta = (conta: Conta | null): void => {
   // Quem tem conta não volta para o uso sem conta se o acesso cair.
   window.localStorage.removeItem(CHAVE_SEM_CONTA);
   if (conta) window.localStorage.setItem(CHAVE_CONTA, JSON.stringify(conta));
-  else window.localStorage.removeItem(CHAVE_CONTA);
+  else [CHAVE_CONTA, CHAVE_CONFERENCIA].forEach((chave) => window.localStorage.removeItem(chave));
   window.dispatchEvent(new CustomEvent(EVENTO_CONTA));
+};
+
+const CHAVE_CONFERENCIA = 'boinamao-conferencia';
+const UM_DIA = 86400000;
+/** Dias que o sistema funciona sem falar com o servidor, que é quem sabe se o acesso continua liberado. */
+export const LIMITE_SEM_INTERNET = 7;
+
+/** Quando o acesso foi conferido pela última vez e a maior hora que este aparelho já mostrou. */
+interface Conferencia {
+  readonly em: number;
+  readonly visto: number;
+}
+
+const marcarConferencia = (): void => {
+  const agora = Date.now();
+  const antes = ler<Conferencia | null>(CHAVE_CONFERENCIA, null);
+  window.localStorage.setItem(CHAVE_CONFERENCIA, JSON.stringify({ em: agora, visto: agora }));
+  if (antes && Math.abs(agora - antes.em) >= UM_DIA) window.dispatchEvent(new CustomEvent(EVENTO_CONTA));
+};
+
+/** Dias inteiros desde a última conferência. Relógio atrasado de propósito conta como prazo vencido. */
+export const diasSemConferir = (): number => {
+  if (!lerConta()) return 0;
+  const agora = Date.now();
+  const guardada = ler<Conferencia | null>(CHAVE_CONFERENCIA, null);
+  // Quem já usava antes deste limite começa a contar agora.
+  const { em, visto } = guardada && Number.isFinite(guardada.em) && Number.isFinite(guardada.visto) ? guardada : { em: agora, visto: agora };
+  if (agora < visto - UM_DIA) return LIMITE_SEM_INTERNET;
+  if (!guardada || agora > visto) window.localStorage.setItem(CHAVE_CONFERENCIA, JSON.stringify({ em, visto: Math.max(agora, visto) }));
+  return Math.max(0, Math.floor((agora - em) / UM_DIA));
 };
 
 interface Mudanca {
@@ -367,6 +397,7 @@ const conferir = async (conta: Conta, deNovo = false): Promise<void> => {
   if (!membro || membro.fazenda_id !== fazenda) throw new Error('SEM_ACESSO');
   if (membro.ativo === false) throw new Error('DESLIGADO');
   if (membro.fazendas?.bloqueada) throw new Error(motivoDoBloqueio(membro));
+  marcarConferencia();
   const pode = permissoesDe(membro);
   const guardada = daMesmaConta(fazenda);
   if (!guardada) return;
