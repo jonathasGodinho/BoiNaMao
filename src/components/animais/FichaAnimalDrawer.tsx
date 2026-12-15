@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { AnimalCadastrado } from '../../data/animais';
+import { useApagarAnimal } from '../../hooks/useApagarAnimal';
 import { useAppToast } from '../../hooks/useAppToast';
 import { useManejoCria } from '../../hooks/useManejoCria';
 import { useRegistroOffline } from '../../hooks/useOfflineSync';
@@ -22,6 +23,8 @@ interface AcaoFicha {
   readonly onClick: () => void;
   /** Sem isto, a ação é de lançar. */
   readonly exige?: Exige;
+  /** Ação que some com dados: fica em vermelho. */
+  readonly perigo?: boolean;
 }
 
 const BOTAO = 'flex min-h-12 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-center font-label-md text-label-md';
@@ -40,6 +43,7 @@ export const FichaAnimalDrawer = ({ dados, brinco, onClose }: FichaAnimalDrawerP
   const veDinheiro = pode('verDinheiro');
   const { showToast } = useAppToast();
   const registrar = useRegistroOffline();
+  const apagarDeVez = useApagarAnimal();
   const pedirPeso = usePedirPeso();
   const { pesar: pesarCria } = useManejoCria();
   const [, setAnimais] = usePersistentState<readonly AnimalCadastrado[]>(CHAVES.animais, []);
@@ -124,7 +128,8 @@ export const FichaAnimalDrawer = ({ dados, brinco, onClose }: FichaAnimalDrawerP
       { label: 'Dar baixa', icon: 'report', onClick: () => ir(com('/mortalidade-saude?acao=baixa')) },
       { label: 'Corrigir', icon: 'edit', onClick: () => ir(com('/rebanho?acao=corrigir')) },
     ];
-  const acoes = todas.filter((acao) => pode(acao.exige));
+  const apagar: AcaoFicha = { label: 'Apagar', icon: 'delete', exige: 'apagar', perigo: true, onClick: () => { if (animal && apagarDeVez(dados, animal.brinco)) onClose(); } };
+  const acoes = [...todas, apagar].filter((acao) => pode(acao.exige));
 
   return (
     <DetailDrawer
@@ -139,7 +144,7 @@ export const FichaAnimalDrawer = ({ dados, brinco, onClose }: FichaAnimalDrawerP
               key={acao.label}
               type="button"
               onClick={acao.onClick}
-              className={`${BOTAO} ${index === 0 ? 'bg-primary text-on-primary hover:bg-primary/90' : 'bg-surface-container-lowest text-primary hover:bg-surface-container'} ${acoes.length % 2 === 1 && index === 0 ? 'col-span-full' : ''}`}
+              className={`${BOTAO} ${acao.perigo ? 'bg-surface-container-lowest text-error hover:bg-surface-container' : index === 0 ? 'bg-primary text-on-primary hover:bg-primary/90' : 'bg-surface-container-lowest text-primary hover:bg-surface-container'} ${acoes.length % 2 === 1 && index === 0 ? 'col-span-full' : ''}`}
             >
               <Icon name={acao.icon} size={20} />
               {acao.label}

@@ -19,7 +19,7 @@ import { CHAVES } from '../utils/armazenamento';
 import { indicadoresDesmama, resumoCrias } from '../utils/indicadores';
 import { dataBr, hojeIso } from '../utils/numeros';
 import { normalizarBrinco } from '../utils/pesagem';
-import { textoPesoCria, type CriaVista } from '../utils/rebanho';
+import { brincoDaMae, textoMae, textoPesoCria, type CriaVista } from '../utils/rebanho';
 import { printReportPdf } from '../utils/reports';
 
 const TODAS = 'Todas as crias';
@@ -34,7 +34,7 @@ const ABAS: readonly { readonly id: string; readonly label: string; readonly ico
 ];
 
 const COLUNAS: readonly Coluna<CriaVista>[] = [
-  { titulo: 'Cria', celula: (cria) => <Dupla forte cima={`${cria.calfTag} • ${cria.sex === 'F' ? 'Fêmea' : 'Macho'}`} baixo={`Mãe ${cria.motherTag} • ${cria.motherBreed}`} /> },
+  { titulo: 'Cria', celula: (cria) => <Dupla forte cima={`${cria.calfTag} • ${cria.sex === 'F' ? 'Fêmea' : 'Macho'}`} baixo={`Mãe ${textoMae(cria)}`} /> },
   { titulo: 'Idade', celula: (cria) => <Dupla cima={cria.idade} baixo={`${cria.noveMeses > hojeIso() ? 'Faz' : 'Fez'} 9 meses em ${dataBr(cria.noveMeses)}`} /> },
   { titulo: 'Último peso', celula: (cria) => <Dupla cima={textoPesoCria(cria)} baixo={`${cria.weightDate ? dataBr(cria.weightDate) : 'Sem data'} • ${textoGanho(cria.gmd)}`} /> },
   { titulo: 'Destino', celula: (cria) => <Dupla cima={cria.destination} baixo={cria.local === cria.destination ? '' : `Hoje: ${cria.local}`} /> },
@@ -83,7 +83,7 @@ export const AlertasDesmamaPage = () => {
       lines: pendentes.map((item) => `${item.tag}: ${dataBr(item.date)} ${item.time} • ${item.curral}`),
       columns: ['Cria', 'Sexo', 'Mãe', 'Idade', 'Peso', 'Ganho', 'Destino', 'Situação'],
       rows: filtradas.map((cria) => [
-        cria.calfTag, cria.sex, cria.motherTag, cria.idade, textoPesoCria(cria), textoGanho(cria.gmd), cria.destination, cria.status,
+        cria.calfTag, cria.sex, brincoDaMae(cria), cria.idade, textoPesoCria(cria), textoGanho(cria.gmd), cria.destination, cria.status,
       ]),
     });
   }, [filtradas, pendentes]);

@@ -6,7 +6,8 @@ import { useCatalogs } from '../../hooks/useCatalogs';
 import { useRegistroOffline } from '../../hooks/useOfflineSync';
 import { usePermissoes } from '../../hooks/usePermissoes';
 import type { DadosFazenda } from '../../utils/dadosFazenda';
-import { FICHA_NOVA, apagarAnimal, conferirFicha, impedeApagar, lerFicha, salvarFicha, type FichaAnimal } from '../../utils/fichaAnimal';
+import { FICHA_NOVA, conferirFicha, lerFicha, salvarFicha, type FichaAnimal } from '../../utils/fichaAnimal';
+import { useApagarAnimal } from '../../hooks/useApagarAnimal';
 import { hojeIso } from '../../utils/numeros';
 import { comBrinco } from '../../utils/rebanho';
 import { marcarRecente } from '../../utils/recentes';
@@ -58,12 +59,12 @@ const Conteudo = ({ dados, original, onClose }: { readonly dados: DadosFazenda; 
   const [ficha, setFicha] = useState(original);
   const [cadastrado, setCadastrado] = useState<string | null>(null);
   const pode = usePermissoes();
+  const apagarDeVez = useApagarAnimal();
   const novo = !original.brinco;
   // Custos e vendas guardam o brinco. Quem não recebe essa parte trocaria o nome do animal pela metade.
   const brincoFixo = !novo && !pode('verDinheiro');
   const mudar = (campos: Partial<FichaAnimal>) => setFicha((atual) => ({ ...atual, ...campos }));
   const erro = conferirFicha(dados, original, ficha);
-  const bloqueio = novo ? '' : impedeApagar(dados, original);
   const racas = [...new Set([...catalogs.breeds, ...dados.pesagens.map((item) => item.breed), ...dados.crias.map((item) => item.motherBreed), ...dados.animais.map((item) => item.raca)])].filter(Boolean).sort();
   const locais = [...new Set([...catalogs.pastures, ...dados.crias.map((item) => item.destination), ...dados.animais.map((item) => item.local)])].filter(Boolean).sort();
   const semEspaco = () => showToast('Não foi salvo', 'O aparelho está sem espaço. Nada foi alterado.', 'error');
@@ -91,12 +92,7 @@ const Conteudo = ({ dados, original, onClose }: { readonly dados: DadosFazenda; 
   };
 
   const apagar = () => {
-    const aviso = `Apagar o cadastro de ${original.brinco}? Ele some de todas as telas, junto com as pesagens e os registros de saúde dele. Use só para cadastro errado: se o animal foi vendido ou morreu, registre a venda ou a baixa.`;
-    if (!window.confirm(aviso)) return;
-    if (!apagarAnimal(original.brinco)) { semEspaco(); return; }
-    registrar({ modulo: 'Rebanho', titulo: 'Cadastro apagado', detalhe: original.brinco, icone: 'delete', payload: original });
-    showToast('Cadastro apagado', `${original.brinco} saiu de todas as telas.`, 'delete');
-    onClose();
+    if (apagarDeVez(dados, original.brinco)) onClose();
   };
 
   if (cadastrado) return <PesarAgora brinco={cadastrado} tipo={ficha.tipo ? TIPOS_ANIMAL[ficha.tipo] : 'Animal'} onClose={onClose} />;
@@ -130,7 +126,7 @@ const Conteudo = ({ dados, original, onClose }: { readonly dados: DadosFazenda; 
         {ficha.mae !== undefined && (
           <label className={ROTULO}>
             Brinco da mãe
-            <input value={ficha.mae} onChange={(event) => mudar({ mae: event.target.value })} placeholder="Digite o brinco da mãe" required className={CAMPO} />
+            <input value={ficha.mae} onChange={(event) => mudar({ mae: event.target.value })} placeholder="Digite o brinco da mãe" required={Boolean(original.mae)} className={CAMPO} />
           </label>
         )}
         <label className={ROTULO}>
@@ -198,14 +194,10 @@ const Conteudo = ({ dados, original, onClose }: { readonly dados: DadosFazenda; 
         {erro && <p role="alert" className="font-body-md text-body-md text-error">{erro}</p>}
         {!novo && pode('apagar') && (
           <div className="mt-auto border-t border-surface-variant pt-space-md">
-            {bloqueio
-              ? <p className="font-body-md text-body-md text-on-surface-variant">{bloqueio}</p>
-              : (
-                <button type="button" onClick={apagar} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-surface-container-low px-3.5 py-2.5 font-label-md text-label-md text-error hover:bg-surface-container">
-                  <Icon name="delete" size={18} />
-                  Apagar este cadastro
-                </button>
-              )}
+            <button type="button" onClick={apagar} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-surface-container-low px-3.5 py-2.5 font-label-md text-label-md text-error hover:bg-surface-container">
+              <Icon name="delete" size={18} />
+              Apagar este animal
+            </button>
           </div>
         )}
       </form>

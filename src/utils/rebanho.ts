@@ -239,4 +239,10 @@ export const conferirMae = (dados: FontesDoRebanho, mae: string, cria: string, n
 
 export const comBrinco = (brinco: string): string => `#${brinco.trim().replace(/^#/, '')}`;
 
+/** Brinco da mãe, ou "não informada" quando a mãe foi apagada. */
+export const brincoDaMae = (cria: { readonly motherTag: string }): string => normalizarBrinco(cria.motherTag) ? cria.motherTag : 'não informada';
+
+/** "#0519 • Nelore", ou "não informada". */
+export const textoMae = (cria: { readonly motherTag: string; readonly motherBreed: string }): string => normalizarBrinco(cria.motherTag) ? `${cria.motherTag} • ${cria.motherBreed}` : 'não informada';
+
 export const textoForaDaLista = (total: number): string => `${plural(total, 'animal saiu', 'animais saíram')} desta lista por baixa ou venda`;

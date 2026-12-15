@@ -7,6 +7,7 @@ import { DataTable, Dupla, type AcaoLinha, type Coluna } from '../components/ui/
 import { FilterBar } from '../components/ui/FilterBar';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useAcaoUrl } from '../hooks/useAcaoUrl';
+import { useApagarAnimal } from '../hooks/useApagarAnimal';
 import { useDadosFazenda } from '../hooks/useDadosFazenda';
 import { useRecentes } from '../hooks/useRecentes';
 import { GRUPOS_GADO, listarGado, textoPeso, type AnimalDoGado, type GrupoGado } from '../utils/gado';
@@ -28,6 +29,7 @@ export const RebanhoPage = () => {
   const [corrigir, setCorrigir] = useState<string | null>(null);
   const gado = useMemo(() => listarGado(dados), [dados]);
   const { recente, ultimo } = useRecentes();
+  const apagar = useApagarAnimal();
   // Cadastrou agora: volta para "Todos", sem busca, para o animal novo aparecer.
   useEffect(() => {
     if (!ultimo) return;
@@ -73,6 +75,7 @@ export const RebanhoPage = () => {
   const acoes = (item: AnimalDoGado): readonly AcaoLinha[] => [
     { label: 'Ficha', icon: 'badge', exige: 'consulta', onClick: () => setDetalhe(item.chave) },
     { label: 'Corrigir', icon: 'edit', onClick: () => setCorrigir(item.brinco) },
+    { label: 'Apagar', icon: 'delete', tom: 'perigo', exige: 'apagar', onClick: () => apagar(dados, item.brinco) },
   ];
 
   const exportar = () => printReportPdf({

@@ -6,7 +6,7 @@ import { CHAVES, gravarJuntos, ler } from './armazenamento';
 import type { DadosFazenda } from './dadosFazenda';
 import { erroDePeso, erroDePesoAoNascer } from './limites';
 import { somarMeses, textoIdade } from './datas';
-import { hojeIso, numeroBr } from './numeros';
+import { hojeIso, numeroBr, plural } from './numeros';
 import { normalizarBrinco } from './pesagem';
 import { comBrinco, conferirMae, ehMacho, localizarAnimal, textoSaida } from './rebanho';
 
@@ -107,10 +107,11 @@ export const conferirFicha = (dados: DadosFazenda, original: FichaAnimal, nova: 
     }
   }
   if (nova.mae !== undefined) {
-    if (!normalizarBrinco(nova.mae)) return 'Digite o brinco da mãe.';
-    if (normalizarBrinco(nova.mae) === chave) return 'A cria não pode ter o mesmo brinco da mãe.';
+    // Cria que ficou sem mãe porque a mãe foi apagada: pode continuar sem, para outra correção não travar.
+    if (!normalizarBrinco(nova.mae)) { if (normalizarBrinco(original.mae ?? '')) return 'Digite o brinco da mãe.'; }
+    else if (normalizarBrinco(nova.mae) === chave) return 'A cria não pode ter o mesmo brinco da mãe.';
     // Só confere o que mudou, para um registro antigo não travar outra correção.
-    if (normalizarBrinco(nova.mae) !== normalizarBrinco(original.mae ?? '') || nova.nascimento !== original.nascimento) {
+    else if (normalizarBrinco(nova.mae) !== normalizarBrinco(original.mae ?? '') || nova.nascimento !== original.nascimento) {
       const { erro } = conferirMae(dados, nova.mae, original.brinco, nova.nascimento ?? '');
       if (erro) return erro;
     }
@@ -179,7 +180,7 @@ const corrigirCria = (item: CriaRecord, ficha: FichaAnimal): CriaRecord => {
   const mudouData = (data: string | null): string | null => data === item.birth ? nascimento : data;
   return {
     ...item,
-    motherTag: comBrinco(ficha.mae ?? item.motherTag),
+    motherTag: normalizarBrinco(ficha.mae ?? item.motherTag) ? comBrinco(ficha.mae ?? item.motherTag) : '',
     motherBreed: ficha.raca.trim() || 'Raça não informada',
     sex: ficha.sexo ?? item.sex,
     birth: nascimento,
@@ -245,21 +246,37 @@ export const salvarFicha = (original: FichaAnimal, nova: FichaAnimal): boolean =
 };
 
 /** Motivo para não apagar; vazio quando pode. */
-export const impedeApagar = (dados: DadosFazenda, ficha: FichaAnimal): string => {
-  const saida = dados.saidas.get(normalizarBrinco(ficha.brinco));
-  if (saida) return `Este animal já saiu do rebanho (${textoSaida(saida)}). Para apagar, desfaça a ${saida.motivo} antes.`;
-  if (ficha.origem !== 'matriz') return '';
-  const filhos = dados.crias.filter((item) => normalizarBrinco(item.motherTag) === normalizarBrinco(ficha.brinco)).map((item) => item.calfTag);
-  return `Ela aparece porque é a mãe de ${filhos.join(', ')}. Se a mãe está errada, corrija o brinco aqui.`;
+/** O que some ao apagar o animal, em palavras simples, para a pessoa confirmar sabendo. */
+export const oQueSomeAoApagar = (dados: DadosFazenda, brinco: string): string => {
+  const mesmo = (tag: string): boolean => normalizarBrinco(tag) === normalizarBrinco(brinco);
+  const telas = [
+    dados.saidas.has(normalizarBrinco(brinco)) ? 'ficha do animal' : 'Rebanho',
+    dados.crias.some((item) => mesmo(item.calfTag)) ? 'Cria' : '',
+    dados.todasVacas.some((item) => mesmo(item.tag)) ? 'Leite' : '',
+    dados.todasPesagens.some((item) => mesmo(item.tag)) ? 'Engorda (com as pesagens)' : '',
+  ].filter(Boolean);
+  const saude = dados.saude.filter((item) => mesmo(item.tag)).length;
+  const lotes = dados.lotes.filter((item) => item.animais.some(mesmo)).length;
+  const filhos = dados.crias.filter((item) => mesmo(item.motherTag)).length;
+  const vendas = dados.vendas.filter((item) => (item.animais ?? [item.animal]).some(mesmo)).length;
+  const custos = dados.custos.filter((item) => mesmo(item.animal ?? '')).length;
+  return [
+    `Some de: ${telas.join(', ')}.`,
+    saude ? `Saúde: ${plural(saude, 'registro apagado', 'registros apagados')} (atendimento, vacina ou baixa).` : '',
+    lotes ? `Sai de ${plural(lotes, 'lote', 'lotes')}.` : '',
+    filhos ? `${plural(filhos, 'cria fica', 'crias ficam')} com a mãe "não informada". As crias não são apagadas.` : '',
+    vendas ? 'A venda continua em Dinheiro, porque o dinheiro entrou.' : '',
+    custos ? 'Os custos dele continuam em Dinheiro, porque o gasto aconteceu.' : '',
+  ].filter(Boolean).join('\n');
 };
 
-/** Tira o animal de todas as listas. Os custos lançados para ele ficam, porque o dinheiro foi gasto. */
+/** Tira o animal de todas as listas, até a baixa. Custos e vendas ficam, porque o dinheiro foi gasto ou recebido. As crias dele ficam sem mãe. */
 export const apagarAnimal = (brinco: string): boolean => {
   const atual = listas();
   const outro = (tag: string): boolean => normalizarBrinco(tag) !== normalizarBrinco(brinco);
   return gravarListas({
     ...atual,
-    crias: atual.crias.filter((item) => outro(item.calfTag)),
+    crias: atual.crias.filter((item) => outro(item.calfTag)).map((item) => outro(item.motherTag) ? item : { ...item, motherTag: '' }),
     pesagens: atual.pesagens.filter((item) => outro(item.tag)),
     vacas: atual.vacas.filter((item) => outro(item.tag)),
     saude: atual.saude.filter((item) => outro(item.tag)),

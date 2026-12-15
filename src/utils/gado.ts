@@ -3,7 +3,7 @@ import type { DadosFazenda } from './dadosFazenda';
 import { somarMeses, textoIdade } from './datas';
 import { formatar, hojeIso, numeroBr } from './numeros';
 import { ganhoDiario, normalizarBrinco } from './pesagem';
-import { SITUACAO_VACA, comBrinco, ehBaixa, textoSaida, type CriaVista } from './rebanho';
+import { SITUACAO_VACA, brincoDaMae, comBrinco, ehBaixa, textoSaida, type CriaVista } from './rebanho';
 
 // A lista única de todo o gado: é dela que saem o total do rebanho, a venda de lote, a vacina e os lotes.
 
@@ -46,7 +46,7 @@ const daCria = (cria: CriaVista, maes: ReadonlySet<string>): SemChave => {
   return {
     brinco: cria.calfTag,
     grupo: pariu ? 'matrizes' : crescida ? 'novilhas' : 'bezerros',
-    descricao: `${nome} • ${cria.idade} • mãe ${cria.motherTag}`,
+    descricao: `${nome} • ${cria.idade} • mãe ${brincoDaMae(cria)}`,
     local: cria.local,
     peso: cria.weight,
     ganho: cria.gmd,

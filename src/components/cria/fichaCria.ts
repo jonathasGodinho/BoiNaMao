@@ -1,5 +1,5 @@
 import { dataBr, formatar } from '../../utils/numeros';
-import { textoPesoCria, type CriaVista } from '../../utils/rebanho';
+import { textoMae, textoPesoCria, type CriaVista } from '../../utils/rebanho';
 import type { DetailSection } from '../ui/DetailDrawer';
 
 const TIPOS_DE_PARTO: Readonly<Record<string, string>> = { normal: 'Normal', distocico: 'Com auxílio', cesariana: 'Cesariana' };
@@ -11,7 +11,7 @@ export const fichaCria = (cria: CriaVista): readonly DetailSection[] => [
     title: 'Identificação',
     rows: [
       { label: 'Situação', value: cria.status, icon: 'verified' },
-      { label: 'Mãe', value: `${cria.motherTag} • ${cria.motherBreed}`, icon: 'pets' },
+      { label: 'Mãe', value: textoMae(cria), icon: 'pets' },
       { label: 'Sexo', value: cria.sex === 'F' ? 'Fêmea' : 'Macho', icon: 'wc' },
       { label: 'Pasto', value: cria.local, icon: 'fence' },
       ...(cria.local === cria.destination ? [] : [{ label: 'Depois do tratamento', value: cria.destination, icon: 'fence' }]),

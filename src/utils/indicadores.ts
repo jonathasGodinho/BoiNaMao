@@ -6,7 +6,7 @@ import { dataBr, formatar, hojeIso, litros, media, moeda, numeroBr, plural } fro
 import { mesDe, ordenhasPorMes } from './ordenhaMensal';
 import { ARROBA_ABATE, KG_POR_ARROBA, dataAtual, ganhoDiario, normalizarBrinco } from './pesagem';
 import { resultadoPorMes } from './resultados';
-import { ehBaixa, textoPesoCria, type CriaVista, type EtapaDesmama, type Tom } from './rebanho';
+import { brincoDaMae, ehBaixa, textoPesoCria, type CriaVista, type EtapaDesmama, type Tom } from './rebanho';
 
 // Toda conta que aparece em mais de uma tela sai daqui, para o número ser sempre o mesmo.
 
@@ -37,7 +37,7 @@ export const resumoCrias = (crias: readonly CriaVista[]) => {
 export const indicadoresCria = (crias: readonly CriaVista[]): readonly Kpi[] => {
   const { comMae, fila, baixas, mortalidade, dentroDaMeta } = resumoCrias(crias);
   return [
-    { id: 'matrizes', label: 'Mães com cria ao pé', value: String(new Set(comMae.map((item) => normalizarBrinco(item.motherTag))).size), unit: 'matrizes', icon: 'female', details: [] },
+    { id: 'matrizes', label: 'Mães com cria ao pé', value: String(new Set(comMae.map((item) => normalizarBrinco(item.motherTag)).filter(Boolean)).size), unit: 'matrizes', icon: 'female', details: [] },
     { id: 'crias', label: 'Crias com a mãe', value: String(comMae.length), unit: 'cab.', icon: 'pets', details: [{ label: 'Machos / fêmeas', value: sexos(comMae) }] },
     { id: 'desmama', label: 'Na fila da desmama', value: String(fila.length), unit: 'cab.', icon: 'alarm', details: [{ label: 'Machos / fêmeas', value: sexos(fila) }] },
     {
@@ -226,7 +226,7 @@ export interface Atividade {
 export const atividadesRecentes = (dados: DadosFazenda, comDinheiro = true): readonly Atividade[] => [
   ...dados.crias.map((item): Atividade => ({
     id: `parto-${item.id}`, tipo: 'parto', data: item.birth, brinco: item.calfTag, titulo: 'Parto',
-    valor: item.birthWeight === null ? '—' : `${formatar(item.birthWeight, 1)} kg`, detalhe: `${item.sex === 'F' ? 'Fêmea' : 'Macho'} • mãe ${item.motherTag}`,
+    valor: item.birthWeight === null ? '—' : `${formatar(item.birthWeight, 1)} kg`, detalhe: `${item.sex === 'F' ? 'Fêmea' : 'Macho'} • mãe ${brincoDaMae(item)}`,
   })),
   ...dados.crias.flatMap((item): readonly Atividade[] => item.weightDate && item.weightDate !== item.birth
     ? [{ id: `pesagem-${item.id}`, tipo: 'pesagem', data: item.weightDate, brinco: item.calfTag, titulo: 'Pesagem da cria', valor: textoPesoCria(item), detalhe: item.gmd === null ? '' : `Ganho de ${formatar(item.gmd, 2)} kg/dia` }]

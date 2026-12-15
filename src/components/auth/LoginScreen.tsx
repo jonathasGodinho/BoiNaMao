@@ -10,6 +10,17 @@ export interface LoginScreenProps {
 }
 
 const ULTIMO_USUARIO = 'boinamao-ultimo-usuario';
+const CHAVE_TESTE = 'boinamao-area-de-teste';
+
+/** A área de teste (sem conta, só neste aparelho) é só para o desenvolvedor: abre pelo link com ?teste=1 e vale enquanto a aba estiver aberta. */
+const liberaAreaDeTeste = (): boolean => {
+  try {
+    if (new URLSearchParams(window.location.search).get('teste') === '1') window.sessionStorage.setItem(CHAVE_TESTE, 'sim');
+    return window.sessionStorage.getItem(CHAVE_TESTE) === 'sim';
+  } catch {
+    return false;
+  }
+};
 const CAMPO = 'h-12 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 font-body-md text-body-md text-on-surface outline-none placeholder:text-on-surface-variant focus:ring-2 focus:ring-primary';
 const PRINCIPAL = 'flex min-h-14 w-full items-center justify-center gap-space-sm rounded-xl bg-primary px-space-md py-2 font-label-md text-label-md font-bold text-on-primary shadow-soft hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60';
 const SECUNDARIO = 'flex min-h-12 w-full items-center justify-center gap-space-sm rounded-xl bg-surface-container-low px-space-md py-2 font-label-md text-label-md text-primary hover:bg-surface-container disabled:opacity-60';
@@ -30,6 +41,7 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
   const [repetida, setRepetida] = useState('');
   const [semConta] = useState(lancamentosSemConta);
   const [guardados] = useState(contarPendentes);
+  const [teste] = useState(liberaAreaDeTeste);
 
   const ligar = async (conta: Conta, enviar: boolean) => {
     setOcupado('Buscando os dados da fazenda...');
@@ -186,7 +198,7 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
         {erro && <p role="alert" className="mt-space-md w-full rounded-lg bg-error-container p-space-sm text-left font-body-md text-body-md text-on-error-container">{erro}</p>}
         {erro.includes('WhatsApp') && <div className="mt-space-sm flex w-full flex-col"><BotaoWhatsApp mensagem="Olá! Preciso liberar meu acesso ao Boi na Mão." /></div>}
 
-        {!conferida && !trocar && guardados === 0 && (
+        {teste && !conferida && !trocar && guardados === 0 && (
           <button type="button" data-testid="login-button" onClick={onSemConta} disabled={Boolean(ocupado)} className={`${SECUNDARIO} mt-space-md`}>
             {semConta > 0 ? 'Continuar sem conta, só neste aparelho' : 'Conhecer com dados de exemplo'}
           </button>

@@ -23,7 +23,7 @@ import { safraDe } from '../utils/datas';
 import { indicadoresCria } from '../utils/indicadores';
 import { dataBr, formatar, numeroBr } from '../utils/numeros';
 import { normalizarBrinco } from '../utils/pesagem';
-import { comBrinco, conferirBrincoNovo, conferirMae, localizarAnimal, textoPesoCria, type CriaVista } from '../utils/rebanho';
+import { comBrinco, conferirBrincoNovo, conferirMae, localizarAnimal, textoMae, textoPesoCria, type CriaVista } from '../utils/rebanho';
 import { printReportPdf } from '../utils/reports';
 
 const ABAS: readonly { readonly id: string; readonly label: string; readonly icon: string; readonly inclui: (cria: CriaVista) => boolean }[] = [
@@ -34,7 +34,7 @@ const ABAS: readonly { readonly id: string; readonly label: string; readonly ico
 ];
 
 const COLUNAS: readonly Coluna<CriaVista>[] = [
-  { titulo: 'Cria', celula: (cria) => <Dupla forte cima={`${cria.calfTag} • ${cria.sex === 'F' ? 'Fêmea' : 'Macho'}`} baixo={`Mãe ${cria.motherTag} • ${cria.motherBreed}`} /> },
+  { titulo: 'Cria', celula: (cria) => <Dupla forte cima={`${cria.calfTag} • ${cria.sex === 'F' ? 'Fêmea' : 'Macho'}`} baixo={`Mãe ${textoMae(cria)}`} /> },
   { titulo: 'Nascimento', celula: (cria) => <Dupla cima={dataBr(cria.birth)} baixo={cria.idade} /> },
   { titulo: 'Peso', celula: (cria) => <Dupla cima={textoPesoCria(cria)} baixo={cria.gmd === null ? (cria.weightDate === cria.birth ? 'Peso ao nascer' : '') : textoGanho(cria.gmd)} /> },
   { titulo: 'Pasto', celula: (cria) => <Dupla cima={cria.local} baixo={cria.local === cria.destination ? '' : `Depois: ${cria.destination}`} /> },
@@ -80,7 +80,7 @@ export const CriaBezerrosPage = () => {
       subtitle: `${filtradas.length} de ${crias.length} crias`,
       columns: ['Cria', 'Sexo', 'Mãe', 'Nascimento', 'Idade', 'Peso', 'Pasto', 'Situação'],
       rows: filtradas.map((cria) => [
-        cria.calfTag, cria.sex, `${cria.motherTag} ${cria.motherBreed}`, dataBr(cria.birth), cria.idade, textoPesoCria(cria), cria.local, cria.status,
+        cria.calfTag, cria.sex, textoMae(cria), dataBr(cria.birth), cria.idade, textoPesoCria(cria), cria.local, cria.status,
       ]),
     });
   }, [crias.length, filtradas]);
