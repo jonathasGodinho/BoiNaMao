@@ -198,9 +198,42 @@ const guardarConta = (conta: Conta | null): void => {
   // Quem tem conta não volta para o uso sem conta se o acesso cair.
   window.localStorage.removeItem(CHAVE_SEM_CONTA);
   if (conta) window.localStorage.setItem(CHAVE_CONTA, JSON.stringify(conta));
-  else [CHAVE_CONTA, CHAVE_CONFERENCIA].forEach((chave) => window.localStorage.removeItem(chave));
+  else [CHAVE_CONTA, CHAVE_CONFERENCIA, CHAVE_SESSAO_TEMPORARIA].forEach((chave) => window.localStorage.removeItem(chave));
   window.dispatchEvent(new CustomEvent(EVENTO_CONTA));
 };
+
+/** Marcado quando a pessoa desmarca "Manter conectado": a conta sai quando o navegador fecha. */
+const CHAVE_SESSAO_TEMPORARIA = 'boinamao-sessao-temporaria';
+/** Some sozinho quando a aba fecha: é assim que o app sabe que o navegador foi fechado. */
+const MARCA_SESSAO_ABERTA = 'boinamao-sessao-aberta';
+const CANAL_SESSAO = 'boinamao-sessao';
+export const CHAVE_MANTER = 'boinamao-manter-conectado';
+
+/** Guarda a escolha da tela de entrada. A última escolha fica marcada na próxima vez. */
+export const escolherManterConectado = (manter: boolean): void => {
+  window.localStorage.setItem(CHAVE_MANTER, manter ? 'sim' : 'nao');
+  if (manter) window.localStorage.removeItem(CHAVE_SESSAO_TEMPORARIA);
+  else window.localStorage.setItem(CHAVE_SESSAO_TEMPORARIA, '1');
+  window.sessionStorage.setItem(MARCA_SESSAO_ABERTA, '1');
+};
+
+const abrirCanal = (): BroadcastChannel | null => {
+  try {
+    return typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CANAL_SESSAO);
+  } catch {
+    return null;
+  }
+};
+
+/** Outra aba do app ainda aberta responde: assim abrir uma aba nova não derruba a conta. */
+const perguntarOutrasAbas = (canal: BroadcastChannel | null): Promise<boolean> => new Promise((resolver) => {
+  if (!canal) return resolver(false);
+  const pergunta = new BroadcastChannel(CANAL_SESSAO);
+  const fim = (resposta: boolean) => { window.clearTimeout(espera); pergunta.close(); resolver(resposta); };
+  const espera = window.setTimeout(() => fim(false), 400);
+  pergunta.onmessage = (evento) => { if (evento.data === 'aberta') fim(true); };
+  pergunta.postMessage('alguem-aberto');
+});
 
 const CHAVE_CONFERENCIA = 'boinamao-conferencia';
 const UM_DIA = 86400000;
@@ -582,6 +615,28 @@ export const sairPorFaltaDeAcesso = async (erro: unknown): Promise<boolean> => {
   window.sessionStorage.setItem(CHAVE_AVISO, textoDoErro(erro));
   await desconectar();
   return true;
+};
+
+/**
+ * Na abertura do app: se a pessoa não quis manter conectado e o navegador foi fechado, sai da conta.
+ * O que ainda não foi enviado continua no aparelho e vai quando ela entrar de novo.
+ */
+export const encerrarSessaoTemporaria = async (): Promise<void> => {
+  const canal = abrirCanal();
+  if (canal) canal.onmessage = (evento) => {
+    if (evento.data === 'alguem-aberto' && window.sessionStorage.getItem(MARCA_SESSAO_ABERTA)) canal.postMessage('aberta');
+  };
+  if (window.localStorage.getItem(CHAVE_SESSAO_TEMPORARIA) !== '1' || !lerConta()) {
+    window.sessionStorage.setItem(MARCA_SESSAO_ABERTA, '1');
+    return;
+  }
+  if (window.sessionStorage.getItem(MARCA_SESSAO_ABERTA) || await perguntarOutrasAbas(canal)) {
+    window.sessionStorage.setItem(MARCA_SESSAO_ABERTA, '1');
+    return;
+  }
+  window.sessionStorage.setItem(CHAVE_AVISO, 'Por segurança, a conta foi fechada quando o navegador foi fechado. Entre de novo para continuar.');
+  await desconectar();
+  window.sessionStorage.setItem(MARCA_SESSAO_ABERTA, '1');
 };
 
 export const avisoDeSaida = (): string => window.sessionStorage.getItem(CHAVE_AVISO) ?? '';

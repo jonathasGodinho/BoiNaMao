@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { brand } from '../../data/mockData';
-import { autenticar, avisoDeSaida, conectar, contarPendentes, desistirDaTroca, esquecerAviso, lancamentosSemConta, MINIMO_DA_SENHA, precisaTrocarSenha, trocarSenha, type Conta } from '../../utils/nuvem';
+import { autenticar, avisoDeSaida, CHAVE_MANTER, conectar, contarPendentes, desistirDaTroca, escolherManterConectado, esquecerAviso, lancamentosSemConta, MINIMO_DA_SENHA, precisaTrocarSenha, trocarSenha, type Conta } from '../../utils/nuvem';
 import { plural } from '../../utils/numeros';
 import { BotaoWhatsApp } from '../ui/BotaoWhatsApp';
 import { Icon } from '../ui/Icon';
@@ -19,6 +19,7 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
   const [usuario, setUsuario] = useState(() => window.localStorage.getItem(ULTIMO_USUARIO) ?? '');
   const [senha, setSenha] = useState('');
   const [mostrar, setMostrar] = useState(false);
+  const [manter, setManter] = useState(() => window.localStorage.getItem(CHAVE_MANTER) !== 'nao');
   const [ocupado, setOcupado] = useState('');
   const [erro, setErro] = useState(avisoDeSaida);
   /** Conta conferida, esperando a pessoa decidir sobre o que já está no aparelho. */
@@ -84,6 +85,7 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
     setOcupado('Entrando...');
     setErro('');
     esquecerAviso();
+    escolherManterConectado(manter);
     try {
       const conta = await autenticar(usuario, senha);
       window.localStorage.setItem(ULTIMO_USUARIO, conta.login);
@@ -165,6 +167,15 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
                 </button>
               </span>
             </div>
+            <label className="flex cursor-pointer items-start gap-space-sm font-body-md text-body-md text-on-surface">
+              <input type="checkbox" checked={manter} onChange={(event) => setManter(event.target.checked)} className="mt-1 h-5 w-5 shrink-0 accent-primary" />
+              <span>
+                Manter conectado neste aparelho
+                <span className="block font-body-sm text-body-sm text-on-surface-variant">
+                  {manter ? 'Bom para o seu celular: não pede a senha de novo.' : 'Ao fechar o navegador, a conta sai. Use em computador de outra pessoa. Para entrar de novo precisa de internet.'}
+                </span>
+              </span>
+            </label>
             <button type="submit" disabled={Boolean(ocupado)} className={PRINCIPAL}>
               <Icon name="login" size={22} />
               {ocupado || 'Entrar'}

@@ -7,7 +7,7 @@ import { AppSettingsProvider } from './hooks/useAppSettings';
 import { CatalogsProvider } from './hooks/useCatalogs';
 import { OfflineSyncProvider } from './hooks/useOfflineSync';
 import { prepararDados } from './utils/migracao';
-import { protegerListas } from './utils/nuvem';
+import { encerrarSessaoTemporaria, protegerListas } from './utils/nuvem';
 import { ativarFuncionamentoOffline } from './utils/offline';
 
 
@@ -18,7 +18,8 @@ prepararDados();
 protegerListas();
 ativarFuncionamentoOffline();
 
-createRoot(rootElement).render(
+// Antes de mostrar a tela: quem não quis manter conectado e fechou o navegador volta para a entrada.
+void encerrarSessaoTemporaria().catch(() => undefined).finally(() => createRoot(rootElement).render(
   <StrictMode>
     <ToastProvider>
       <AppSettingsProvider>
@@ -30,4 +31,4 @@ createRoot(rootElement).render(
       </AppSettingsProvider>
     </ToastProvider>
   </StrictMode>,
-);
+));
