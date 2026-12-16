@@ -26,7 +26,7 @@ import { diasEntre } from '../utils/datas';
 import { ehRecria, ehTerminacao, faixaDeGanho, ganhoBaixo, ganhoBom, indicadoresEngorda, prontoParaAbate } from '../utils/indicadores';
 import { dataBr, formatar, hojeIso, numeroBr, plural } from '../utils/numeros';
 import { animaisEmAcabamento, calcularPesagem, dataAnterior, dataAtual, normalizarBrinco } from '../utils/pesagem';
-import { comBrinco, conferirBrinco, localizarAnimal, textoForaDaLista } from '../utils/rebanho';
+import { avisoNumeroRepetido, comBrinco, conferirBrinco, localizarAnimal, textoForaDaLista } from '../utils/rebanho';
 import { marcarRecente } from '../utils/recentes';
 import { downloadCsv, printReportPdf } from '../utils/reports';
 
@@ -273,7 +273,11 @@ export const PesagensEngordaPage = () => {
         open={pesar !== null}
         initialTag={pesar ?? ''}
         records={todasPesagens}
-        conferir={(brinco) => conferirBrinco(dados, brinco)}
+        conferir={(brinco) => {
+          const conferida = conferirBrinco(dados, brinco);
+          const aviso = conferida.erro ? '' : avisoNumeroRepetido(dados, brinco, 'engorda');
+          return aviso ? { ...conferida, aviso } : conferida;
+        }}
         onClose={() => setPesar(null)}
         onSave={salvarPesagem}
       />

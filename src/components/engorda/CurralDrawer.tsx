@@ -19,7 +19,7 @@ export interface CurralDrawerProps {
   readonly open: boolean;
   readonly initialTag?: string;
   readonly records: readonly WeighingRecord[];
-  readonly conferir: (brinco: string) => { readonly ajuda: string; readonly erro: string };
+  readonly conferir: (brinco: string) => { readonly ajuda: string; readonly erro: string; readonly aviso?: string };
   readonly onClose: () => void;
   readonly onSave: (payload: CurralPayload) => void;
 }
@@ -60,13 +60,13 @@ export const CurralDrawer = ({ open, initialTag = '', records, conferir, onClose
   const aviso = erroData ? '' : avisoDeGanho(calculo.pesoBase, calculo.dias, peso);
   const ajudaBrinco = !brinco
     ? 'Digite o número do brinco'
-    : animal
+    : situacao.aviso ? `Atenção: ${situacao.aviso}.` : animal
       ? `${animal.breed} • última: ${animal.currentWeight}${ultimaData ? ` em ${dataBr(ultimaData)}` : ''}`
       : situacao.ajuda.startsWith('Este brinco') ? 'Brinco novo: será cadastrado com esta pesagem' : `${situacao.ajuda}. Entra na engorda com esta pesagem`;
 
   // Depois de salvar, o formulário fica aberto e vazio para o próximo animal do curral.
   const salvar = () => {
-    if (!confirmarMesmoAssim(aviso)) return;
+    if (!confirmarMesmoAssim(situacao.aviso ?? '') || !confirmarMesmoAssim(aviso)) return;
     onSave({ tag, weight, date, arroba, phase, bodyScore, checks });
     setTag('');
     setWeight('');
@@ -117,7 +117,7 @@ export const CurralDrawer = ({ open, initialTag = '', records, conferir, onClose
           </span>
           {situacao.erro
             ? <span role="alert" className="font-body-sm text-body-sm text-error">{situacao.erro}</span>
-            : <span className="font-body-sm text-body-sm text-on-surface-variant">{ajudaBrinco}</span>}
+            : <span className={`font-body-sm text-body-sm ${situacao.aviso ? 'font-semibold text-on-tertiary-fixed-variant' : 'text-on-surface-variant'}`}>{ajudaBrinco}</span>}
         </label>
 
         <div className="p-space-md rounded-xl bg-surface-container-low">

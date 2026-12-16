@@ -213,7 +213,41 @@ const DIAS_ENTRE_PARTOS = 270;
 const MESES_PRIMEIRA_CRIA = 15;
 
 /** Confere se este animal pode ser a mãe de uma cria nascida nesse dia. */
-export const conferirMae = (dados: FontesDoRebanho, mae: string, cria: string, nascimento: string): { readonly ajuda: string; readonly erro: string } => {
+/**
+ * O número já é de outro tipo de animal. Pode ser o mesmo animal (vaca de descarte indo para a engorda,
+ * novilha da recria que pariu) ou dois animais diferentes com o mesmo brinco. Por isso pede confirmação e não bloqueia.
+ */
+export const avisoNumeroRepetido = (dados: FontesDoRebanho, brinco: string, uso: 'mae' | 'engorda'): string => {
+  const chave = normalizarBrinco(brinco);
+  if (!chave) return '';
+  const mesmo = (tag: string): boolean => normalizarBrinco(tag) === chave;
+  const letra = (inicial: string): string => `${inicial}${chave.toUpperCase()}`;
+  if (uso === 'mae') {
+    const boi = dados.todasPesagens.find((item) => mesmo(item.tag));
+    return boi ? `${boi.tag} é um animal da Engorda (${[boi.breed, boi.currentWeight].filter(Boolean).join(', ')}). Se a vaca é outro animal com o mesmo número no brinco, use uma letra para diferenciar, por exemplo ${letra('V')}` : '';
+  }
+  if (dados.todasPesagens.some((item) => mesmo(item.tag))) return '';
+  const animal = localizarAnimal(dados, brinco);
+  const ehVaca = animal !== null && (animal.origem === 'vaca' || animal.origem === 'matriz'
+    || dados.crias.some((item) => mesmo(item.motherTag))
+    || dados.animais.some((item) => mesmo(item.brinco) && item.tipo === 'matriz'));
+  return ehVaca ? `${animal.brinco} já é ${animal.descricao}. Se o boi é outro animal com o mesmo número no brinco, use uma letra para diferenciar, por exemplo ${letra('E')}` : '';
+};
+
+export interface ConferenciaBrinco {
+  readonly ajuda: string;
+  readonly erro: string;
+  /** Pede confirmação ao salvar, sem bloquear. */
+  readonly aviso?: string;
+}
+
+export const conferirMae = (dados: FontesDoRebanho, mae: string, cria: string, nascimento: string): ConferenciaBrinco => {
+  const conferida = conferirMaeSemAviso(dados, mae, cria, nascimento);
+  const aviso = conferida.erro ? '' : avisoNumeroRepetido(dados, mae, 'mae');
+  return aviso ? { ajuda: `Atenção: ${aviso}.`, erro: '', aviso } : conferida;
+};
+
+const conferirMaeSemAviso = (dados: FontesDoRebanho, mae: string, cria: string, nascimento: string): { readonly ajuda: string; readonly erro: string } => {
   const chave = normalizarBrinco(mae);
   if (!chave) return { ajuda: 'Digite o brinco da mãe', erro: '' };
   const mesmo = (tag: string): boolean => normalizarBrinco(tag) === chave;

@@ -21,7 +21,7 @@ export interface RegistroDrawerProps {
   /** Devolve o motivo quando o brinco da cria não pode ser usado. */
   readonly conferirCria: (brinco: string) => string;
   /** Diz quem é a mãe, ou por que ela não pode ser mãe desta cria. */
-  readonly conferirMae: (mae: string, cria: string, nascimento: string) => { readonly ajuda: string; readonly erro: string };
+  readonly conferirMae: (mae: string, cria: string, nascimento: string) => { readonly ajuda: string; readonly erro: string; readonly aviso?: string };
   readonly onClose: () => void;
   readonly onSave: (payload: RegistroPayload) => void;
 }
@@ -60,7 +60,7 @@ export const RegistroDrawer = ({ open, conferirCria, conferirMae, onClose, onSav
   const bloqueado = Boolean(erroCria || mae.erro || erroPeso);
 
   const save = () => {
-    if (bloqueado || !confirmarMesmoAssim(avisoDePesoAoNascer(peso))) return;
+    if (bloqueado || !confirmarMesmoAssim(mae.aviso ?? '') || !confirmarMesmoAssim(avisoDePesoAoNascer(peso))) return;
     onSave({ mother, calf, sex, birthType, weight, date, destination, protocol, notes });
   };
 
@@ -105,7 +105,7 @@ export const RegistroDrawer = ({ open, conferirCria, conferirMae, onClose, onSav
               <input type="text" required value={mother} onChange={(event) => setMother(event.target.value)} placeholder={registroDrawer.motherPlaceholder} className={inputClass} />
               {mae.erro
                 ? <span role="alert" className="font-body-sm text-body-sm text-error">{mae.erro}</span>
-                : <span className="font-body-sm text-body-sm text-on-surface-variant">{mae.ajuda}</span>}
+                : <span className={`font-body-sm text-body-sm ${mae.aviso ? 'font-semibold text-on-tertiary-fixed-variant' : 'text-on-surface-variant'}`}>{mae.ajuda}</span>}
             </Field>
             <Field label={registroDrawer.calfLabel}>
               <input type="text" required value={calf} onChange={(event) => setCalf(event.target.value)} placeholder={registroDrawer.calfPlaceholder} className={inputClass} />

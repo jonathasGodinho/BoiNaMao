@@ -63,7 +63,17 @@ export const FichaAnimalDrawer = ({ dados, brinco, onClose }: FichaAnimalDrawerP
     const lote = dados.lotes.find((item) => item.animais.some(mesmo));
     const venda = dados.vendas.find((item) => (item.animais ?? [item.animal]).some(mesmo));
     const valor = venda?.animais ? venda.valores?.[venda.animais.findIndex(mesmo)] : venda?.total;
+    // Boi da engorda com cria: quase sempre é uma vaca com o mesmo número no brinco.
+    const repetido = filhos.length > 0 && dados.todasPesagens.some((item) => mesmo(item.tag));
     return [
+      ...(repetido ? [{
+        title: 'Atenção: número repetido?',
+        rows: [{
+          label: 'Confira',
+          value: `Também está como mãe de ${filhos.map((item) => item.calfTag).join(', ')}. Se é outra vaca com o mesmo número, corrija a mãe na cria (ex.: V${animal.chave.toUpperCase()}).`,
+          icon: 'warning',
+        }],
+      }] : []),
       ...(venda ? [{
         title: 'Venda',
         rows: [
