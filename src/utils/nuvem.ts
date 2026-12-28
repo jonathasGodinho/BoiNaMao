@@ -508,6 +508,13 @@ export const textoDoErro = (erro: unknown): string => {
   return 'Não foi possível falar com o servidor. Tente de novo em alguns minutos.';
 };
 
+/** Mensalidade vencida e bloqueada: a pessoa continua com a senha conferida para poder pagar pelo Pix ali mesmo. */
+export class PagamentoPendente extends Error {
+  constructor(mensagem: string, readonly fazenda: string) {
+    super(mensagem);
+  }
+}
+
 /** Confere usuário e senha e descobre a fazenda da pessoa. Ainda não mexe nos dados do aparelho. */
 export const autenticar = async (usuario: string, senha: string): Promise<Conta> => {
   const { data, error } = await nuvem.auth.signInWithPassword({ email: enderecoDoUsuario(usuario), password: senha });
@@ -516,6 +523,7 @@ export const autenticar = async (usuario: string, senha: string): Promise<Conta>
   const recusa = !membro ? 'Sua conta ainda não foi ligada a uma fazenda. Fale com quem instalou o sistema.'
     : membro.ativo === false ? textoDoErro(new Error('DESLIGADO'))
       : membro.fazendas?.bloqueada ? textoDoErro(new Error(motivoDoBloqueio(membro))) : '';
+  if (membro && recusa && membro.ativo !== false && membro.vencida) throw new PagamentoPendente(recusa, membro.fazenda_id);
   if (!membro || recusa) {
     await nuvem.auth.signOut({ scope: 'local' });
     throw new Error(recusa);

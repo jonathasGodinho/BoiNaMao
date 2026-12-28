@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { brand } from '../../data/mockData';
-import { autenticar, avisoDeSaida, CHAVE_MANTER, conectar, contarPendentes, desistirDaTroca, escolherManterConectado, esquecerAviso, lancamentosSemConta, MINIMO_DA_SENHA, precisaTrocarSenha, trocarSenha, type Conta } from '../../utils/nuvem';
+import { autenticar, avisoDeSaida, PagamentoPendente, CHAVE_MANTER, conectar, contarPendentes, desistirDaTroca, escolherManterConectado, esquecerAviso, lancamentosSemConta, MINIMO_DA_SENHA, precisaTrocarSenha, trocarSenha, type Conta } from '../../utils/nuvem';
 import { plural } from '../../utils/numeros';
 import { BotaoWhatsApp } from '../ui/BotaoWhatsApp';
+import { PagarMensalidade } from '../ui/PagarMensalidade';
 import { Icon } from '../ui/Icon';
 
 export interface LoginScreenProps {
@@ -42,6 +43,8 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
   const [semConta] = useState(lancamentosSemConta);
   const [guardados] = useState(contarPendentes);
   const [teste] = useState(liberaAreaDeTeste);
+  /** Fazenda bloqueada por mensalidade: mostra o Pix para pagar ali mesmo. */
+  const [pagar, setPagar] = useState<string | null>(null);
 
   const ligar = async (conta: Conta, enviar: boolean) => {
     setOcupado('Buscando os dados da fazenda...');
@@ -92,8 +95,9 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
     setErro('');
   };
 
-  const entrar = async (event: FormEvent) => {
-    event.preventDefault();
+  const entrar = async (event?: FormEvent) => {
+    event?.preventDefault();
+    setPagar(null);
     setOcupado('Entrando...');
     setErro('');
     esquecerAviso();
@@ -107,8 +111,15 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
       } else await seguir(conta);
     } catch (falha) {
       setErro((falha as Error).message);
+      if (falha instanceof PagamentoPendente) setPagar(falha.fazenda);
       setOcupado('');
     }
+  };
+
+  /** Desiste de pagar agora: fecha a conta que ficou aberta para o Pix. */
+  const pagarDepois = async () => {
+    setPagar(null);
+    await desistirDaTroca();
   };
 
   return (
@@ -196,6 +207,12 @@ export const LoginScreen = ({ onSemConta }: LoginScreenProps) => {
         )}
 
         {erro && <p role="alert" className="mt-space-md w-full rounded-lg bg-error-container p-space-sm text-left font-body-md text-body-md text-on-error-container">{erro}</p>}
+        {pagar && (
+          <div className="mt-space-md flex w-full flex-col gap-space-sm text-left">
+            <PagarMensalidade fazenda={pagar} titulo="Pague agora pelo Pix" ocultarSemPix onSemPix={() => void pagarDepois()} onPago={() => { setErro(''); window.setTimeout(() => void entrar(), 1500); }} />
+            <button type="button" onClick={() => void pagarDepois()} className={SECUNDARIO}>Pagar depois</button>
+          </div>
+        )}
         {erro.includes('WhatsApp') && <div className="mt-space-sm flex w-full flex-col"><BotaoWhatsApp mensagem="Olá! Preciso liberar meu acesso ao Boi na Mão." /></div>}
 
         {teste && !conferida && !trocar && guardados === 0 && (

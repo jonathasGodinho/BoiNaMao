@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { PerformanceCharts } from '../components/overview/PerformanceCharts';
 import { QuickActions } from '../components/overview/QuickActions';
 import { BotaoWhatsApp } from '../components/ui/BotaoWhatsApp';
+import { PagarMensalidade } from '../components/ui/PagarMensalidade';
 import { Badge } from '../components/ui/Badge';
 import { DataTable, Dupla, type Coluna } from '../components/ui/DataTable';
 import { FilterBar } from '../components/ui/FilterBar';
@@ -17,7 +18,7 @@ import { usePermissoes } from '../hooks/usePermissoes';
 import { useSemConferir } from '../hooks/useSemConferir';
 import { contarExemplos } from '../utils/dadosFazenda';
 import { atividadesRecentes, indicadoresInicio, prioridadesDeHoje, type Atividade } from '../utils/indicadores';
-import { LIMITE_SEM_INTERNET } from '../utils/nuvem';
+import { LIMITE_SEM_INTERNET, sincronizar } from '../utils/nuvem';
 import { dataBr, plural } from '../utils/numeros';
 import { printReportPdf, shareReportText } from '../utils/reports';
 
@@ -39,7 +40,8 @@ const COLUNAS: readonly Coluna<Atividade>[] = [
 export const VisaoGeralPage = () => {
   const pode = usePermissoes();
   const { settings } = useAppSettings();
-  const vencida = useAuth().conta?.vencida;
+  const { conta } = useAuth();
+  const vencida = conta?.vencida;
   const semConferir = useSemConferir();
   const { showToast } = useAppToast();
   const dados = useDadosFazenda();
@@ -75,6 +77,21 @@ export const VisaoGeralPage = () => {
             Sua mensalidade venceu em {dataBr(vencida.venceu)}. Você tem {plural(vencida.dias, 'dia', 'dias')} para regularizar. Após esse prazo, seu acesso será bloqueado. Fale com o suporte da JG Sistemas pelo WhatsApp (62) 98219-9003.
           </p>
           <BotaoWhatsApp mensagem="Olá! Quero regularizar a mensalidade do Boi na Mão." />
+        </div>
+      )}
+      {vencida && vencida.dias > 0 && pode('verDinheiro') && conta && (
+        // Só aparece para a fazenda que paga pelo Asaas; nas outras, fica só o aviso de cima.
+        <div className="mx-auto w-full max-w-sm">
+          <PagarMensalidade
+            fazenda={conta.fazenda}
+            titulo="Pague agora pelo Pix"
+            ocultarSemPix
+            onPago={() => {
+              showToast('Pagamento recebido', 'Obrigado! A mensalidade está em dia.', 'check_circle');
+              // Busca a situação nova: o aviso de mensalidade vencida some.
+              void sincronizar(conta).catch(() => undefined);
+            }}
+          />
         </div>
       )}
       {semConferir >= LIMITE_SEM_INTERNET - 3 && (
